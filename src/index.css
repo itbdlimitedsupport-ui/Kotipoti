@@ -1,0 +1,168 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Hind Siliguri", "Noto Sans Bengali", "Helvetica Neue", sans-serif;
+  --font-sans: "Hind Siliguri", "Noto Sans Bengali", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-obsidian: #090B16;
+  --color-indigo-deep: #121026;
+  --color-violet-royal: #6D28D9;
+  --color-cyan-glow: #22D3EE;
+  --color-gold-light: #FDE68A;
+  --color-gold-mid: #F59E0B;
+  --color-gold-dark: #B45309;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background: linear-gradient(180deg, #090B16 0%, #121026 55%, #090B16 100%);
+    color: #F8FAFC;
+    min-height: 100%;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background: linear-gradient(180deg, #090B16 0%, #121026 55%, #090B16 100%);
+    color: #F8FAFC;
+    min-height: 100vh;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    &:focus-visible {
+      outline: 2px solid #F59E0B;
+      outline-offset: 2px;
+    }
+  }
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.kotipoti-glass {
+  background: rgba(18, 16, 38, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  backdrop-filter: blur(14px);
+}
+
+.kotipoti-gold-btn {
+  background: linear-gradient(135deg, #FDE68A 0%, #F59E0B 55%, #B45309 100%);
+  color: #140D02;
+}
+
+.kotipoti-gold-text {
+  background: linear-gradient(135deg, #FFF1B8 0%, #F59E0B 60%, #D97706 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@keyframes ball-reveal {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-ball-reveal {
+  animation: ball-reveal 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes splash-progress {
+  0% {
+    transform: scaleX(0);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+.animate-splash-progress {
+  transform-origin: left;
+  animation: splash-progress 2.1s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes kotipoti-marquee {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.animate-kotipoti-marquee {
+  display: inline-flex;
+  width: max-content;
+  will-change: transform;
+  animation: kotipoti-marquee 24s linear infinite;
+}
+
+.marquee-wrapper:hover .animate-kotipoti-marquee,
+.marquee-wrapper:active .animate-kotipoti-marquee {
+  animation-play-state: paused;
+}
+
+@keyframes wb-drop {
+  0% {
+    opacity: 0.4;
+    transform: translateY(-28px) scale(0.95);
+  }
+  75% {
+    transform: translateY(3px) scale(1.02);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-wb-drop {
+  animation: wb-drop 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes wb-win-pop {
+  0%, 100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.1);
+  }
+}
+
+.animate-wb-win-pop {
+  animation: wb-win-pop 380ms ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-ball-reveal,
+  .animate-splash-progress,
+  .animate-kotipoti-marquee,
+  .animate-wb-drop,
+  .animate-wb-win-pop {
+    animation: none;
+  }
+}

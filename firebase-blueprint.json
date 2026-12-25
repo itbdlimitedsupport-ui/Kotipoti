@@ -1,0 +1,286 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Core non-PII user account state starting at 0 virtual balance with zero pre-seeded bonuses.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "referralCode": { "type": "string", "minLength": 3, "maxLength": 24, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tier": { "type": "string", "enum": ["Bronze", "Silver", "Gold", "Diamond", "VIP"] },
+        "demoBalance": { "type": "number" },
+        "todayEarnings": { "type": "number" },
+        "yesterdayEarnings": { "type": "number" },
+        "memberCount": { "type": "number" },
+        "eligibleReferrals": { "type": "number" },
+        "totalWagered": { "type": "number" },
+        "totalWon": { "type": "number" },
+        "language": { "type": "string", "enum": ["bn", "en"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "referralCode", "tier", "demoBalance", "language", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Strictly owner/admin-only PII document holding optional contact email, phone, and bound wallet placeholder.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 24 },
+        "boundWalletMethod": { "type": "string", "maxLength": 40 },
+        "boundWalletNumber": { "type": "string", "maxLength": 32 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "updatedAt"]
+    },
+    "AppSettings": {
+      "title": "AppSettings",
+      "description": "Admin-managed global configuration including virtual request channel numbers, banner text, and game toggles.",
+      "type": "object",
+      "properties": {
+        "appTitle": { "type": "string", "maxLength": 60 },
+        "announcement": { "type": "string", "maxLength": 240 },
+        "bkashNumber": { "type": "string", "maxLength": 32 },
+        "nagadNumber": { "type": "string", "maxLength": 32 },
+        "rocketNumber": { "type": "string", "maxLength": 32 },
+        "upayNumber": { "type": "string", "maxLength": 32 },
+        "minDeposit": { "type": "number" },
+        "maxDeposit": { "type": "number" },
+        "minWithdraw": { "type": "number" },
+        "referralBonus": { "type": "number" },
+        "disabledGames": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["appTitle", "bkashNumber", "nagadNumber", "rocketNumber", "upayNumber", "updatedAt"]
+    },
+    "WalletRequest": {
+      "title": "WalletRequest",
+      "description": "Manual virtual-points deposit or withdraw request submitted by a user and reviewed by Admin (non-monetary).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerName": { "type": "string", "maxLength": 80 },
+        "requestType": { "type": "string", "enum": ["deposit", "withdraw"] },
+        "method": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "accountNumber": { "type": "string", "maxLength": 32 },
+        "trxId": { "type": "string", "maxLength": 64 },
+        "amount": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "adminNote": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "ownerName", "requestType", "method", "amount", "status", "createdAt", "updatedAt"]
+    },
+    "PlayHistoryItem": {
+      "title": "PlayHistoryItem",
+      "description": "Per-round free-to-play game or sports predictor entry using virtual points balance.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "gameId": { "type": "string", "maxLength": 60 },
+        "gameTitle": { "type": "string", "maxLength": 80 },
+        "selection": { "type": "string", "maxLength": 120 },
+        "outcome": { "type": "string", "maxLength": 120 },
+        "stake": { "type": "number" },
+        "payout": { "type": "number" },
+        "status": { "type": "string", "enum": ["won", "lost", "pending"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "gameId", "gameTitle", "selection", "outcome", "stake", "payout", "status", "createdAt"]
+    },
+    "FavoriteItem": {
+      "title": "FavoriteItem",
+      "description": "User-favorited game/module card synced across devices.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "itemId": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "itemId", "title", "category", "createdAt"]
+    },
+    "DemoTransaction": {
+      "title": "DemoTransaction",
+      "description": "Virtual points ledger entry (non-monetary).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "txType": { "type": "string", "enum": ["deposit_demo", "deposit_request", "withdraw_request", "reward_claim", "bonus_claim", "game_entry", "game_win", "admin_adjust"] },
+        "method": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "amount": { "type": "number" },
+        "status": { "type": "string", "enum": ["completed", "pending", "rejected"] },
+        "note": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "txType", "method", "amount", "status", "createdAt"]
+    },
+    "ClaimedReward": {
+      "title": "ClaimedReward",
+      "description": "Tracks claimed rewards per user.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "rewardId": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "amount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "rewardId", "title", "amount", "createdAt"]
+    },
+    "SportsPick": {
+      "title": "SportsPick",
+      "description": "Free-to-play football or cricket match prediction saved by a user.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "matchId": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "selection": { "type": "string", "enum": ["home", "draw", "away"] },
+        "marginGuess": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "matchId", "selection", "updatedAt"]
+    },
+    "DrawHistoryItem": {
+      "title": "DrawHistoryItem",
+      "description": "Open cryptographic/PRNG number draw log entry.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "formatLabel": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "algorithm": { "type": "string", "enum": ["csprng", "seeded-prng"] },
+        "results": { "type": "array" },
+        "commitmentHash": { "type": "string", "minLength": 8, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "formatLabel", "algorithm", "results", "commitmentHash", "createdAt"]
+    },
+    "SportsMatchEvent": {
+      "title": "SportsMatchEvent",
+      "description": "Admin-managed football or cricket match with customizable virtual-points multipliers.",
+      "type": "object",
+      "properties": {
+        "sport": { "type": "string", "enum": ["cricket", "football"] },
+        "league": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "homeTeam": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "awayTeam": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "kickoffText": { "type": "string", "maxLength": 40 },
+        "homeMultiplier": { "type": "number" },
+        "drawMultiplier": { "type": "number" },
+        "awayMultiplier": { "type": "number" },
+        "status": { "type": "string", "enum": ["open", "closed", "settled"] },
+        "winner": { "type": "string", "enum": ["", "home", "draw", "away"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sport", "league", "homeTeam", "awayTeam", "homeMultiplier", "awayMultiplier", "status", "createdAt", "updatedAt"]
+    },
+    "ReferralClaim": {
+      "title": "ReferralClaim",
+      "description": "Tracks friend invitation bonus claims pending Admin review.",
+      "type": "object",
+      "properties": {
+        "newUserId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "newUserName": { "type": "string", "maxLength": 80 },
+        "referrerCode": { "type": "string", "minLength": 3, "maxLength": 24 },
+        "bonusAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["newUserId", "newUserName", "referrerCode", "bonusAmount", "status", "createdAt", "updatedAt"]
+    },
+    "SupportThread": {
+      "title": "SupportThread",
+      "description": "Live chat thread summary between a user and Admin support.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userName": { "type": "string", "maxLength": 80 },
+        "userPhone": { "type": "string", "maxLength": 24 },
+        "lastMessage": { "type": "string", "maxLength": 300 },
+        "lastSender": { "type": "string", "enum": ["user", "admin"] },
+        "unreadAdmin": { "type": "number" },
+        "unreadUser": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userName", "lastMessage", "lastSender", "updatedAt"]
+    },
+    "SupportMessage": {
+      "title": "SupportMessage",
+      "description": "Single message inside a live chat support thread.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "senderRole": { "type": "string", "enum": ["user", "admin"] },
+        "senderName": { "type": "string", "maxLength": 80 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "senderRole", "senderName", "text", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/sportsMatches/{matchId}": {
+      "schema": { "$ref": "#/entities/SportsMatchEvent" },
+      "description": "Publicly readable football & cricket match cards with Admin-only write access."
+    },
+    "/appSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/AppSettings" },
+      "description": "Publicly readable app configuration and virtual channel numbers; writable only by verified Admin."
+    },
+    "/walletRequests/{reqId}": {
+      "schema": { "$ref": "#/entities/WalletRequest" },
+      "description": "Virtual-points deposit/withdraw requests; owner creates pending and reads own, Admin reviews all."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner/Admin-accessible user profile starting at 0 virtual balance."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Split-collection owner/Admin-only PII storage."
+    },
+    "/users/{userId}/favorites/{itemId}": {
+      "schema": { "$ref": "#/entities/FavoriteItem" },
+      "description": "User's favorited items."
+    },
+    "/users/{userId}/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/DemoTransaction" },
+      "description": "Virtual points ledger."
+    },
+    "/users/{userId}/playHistory/{playId}": {
+      "schema": { "$ref": "#/entities/PlayHistoryItem" },
+      "description": "Per-round free-to-play game and sports pick history."
+    },
+    "/users/{userId}/claimedRewards/{rewardId}": {
+      "schema": { "$ref": "#/entities/ClaimedReward" },
+      "description": "Claimed reward records."
+    },
+    "/users/{userId}/picks/{matchId}": {
+      "schema": { "$ref": "#/entities/SportsPick" },
+      "description": "Sports match picks."
+    },
+    "/users/{userId}/draws/{drawId}": {
+      "schema": { "$ref": "#/entities/DrawHistoryItem" },
+      "description": "Cryptographic open draw history."
+    },
+    "/referralClaims/{newUserId}": {
+      "schema": { "$ref": "#/entities/ReferralClaim" },
+      "description": "Friend invite referral bonus claims reviewed by Admin."
+    },
+    "/supportThreads/{userId}": {
+      "schema": { "$ref": "#/entities/SupportThread" },
+      "description": "Live chat support threads between users and Admin."
+    },
+    "/supportThreads/{userId}/messages/{msgId}": {
+      "schema": { "$ref": "#/entities/SupportMessage" },
+      "description": "Messages inside each live chat support thread."
+    }
+  }
+}

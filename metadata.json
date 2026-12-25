@@ -1,0 +1,6 @@
+{
+  "name": "Touchline",
+  "description": "Free-to-play sports telemetry, match center, points-only predictor, and cryptographic open draw visualizer for football and cricket.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

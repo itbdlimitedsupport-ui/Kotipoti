@@ -3,7 +3,9 @@ import {
   ArrowDownToLine,
   ArrowUpFromLine,
   Cherry,
+  ChevronDown,
   ChevronRight,
+  ChevronUp,
   Crown,
   Dices,
   Fish,
@@ -27,6 +29,7 @@ import {
 import { useKotipoti } from '../../context/KotipotiContext';
 import type { Match } from '../../types/sports';
 import { GameCardArt } from './GameCardArt';
+import { LatestWinnersFeed } from './LatestWinnersFeed';
 
 interface KotipotiHomeViewProps {
   matches: Match[];
@@ -89,6 +92,7 @@ export function KotipotiHomeView({
   const [activeSlide, setActiveSlide] = useState(0);
   const [activeCategory, setActiveCategory] = useState<KotipotiCategory>('hot');
   const [studioFilter, setStudioFilter] = useState<StudioFilterId>('all');
+  const [visibleCount, setVisibleCount] = useState<number>(12);
   const [brokenImgs, setBrokenImgs] = useState<Record<string, boolean>>({});
 
   const activeBanners = useMemo(
@@ -222,6 +226,7 @@ export function KotipotiHomeView({
                 onClick={() => {
                   setActiveCategory(cat.id);
                   setStudioFilter('all');
+                  setVisibleCount(12);
                 }}
                 className={`relative flex flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-[10px] font-bold transition-all ${
                   active
@@ -260,7 +265,10 @@ export function KotipotiHomeView({
                 <button
                   key={st.id}
                   type="button"
-                  onClick={() => setStudioFilter(st.id)}
+                  onClick={() => {
+                    setStudioFilter(st.id);
+                    setVisibleCount(12);
+                  }}
                   className={`min-h-[34px] shrink-0 rounded-lg px-3 text-xs font-black tracking-wide transition-all ${
                     active
                       ? 'bg-gradient-to-b from-[#FF5E47] to-[#DC2626] text-white shadow'
@@ -330,8 +338,9 @@ export function KotipotiHomeView({
                 এই ফিল্টারে কোনো গেম পাওয়া যায়নি।
               </div>
             ) : (
-              <div className="grid grid-cols-3 gap-2">
-                {filteredItems.map((item) => {
+              <>
+                <div className="grid grid-cols-3 gap-2">
+                  {filteredItems.slice(0, visibleCount).map((item) => {
                   const isFav = favorites.includes(item.id);
                   const hasPhoto = Boolean(item.image && !brokenImgs[item.id]);
                   const pLow = item.provider.toLowerCase();
@@ -415,11 +424,41 @@ export function KotipotiHomeView({
                     </article>
                   );
                 })}
-              </div>
+                </div>
+
+                {filteredItems.length > 12 && (
+                  <div className="mt-3 flex items-center justify-center">
+                    {visibleCount < filteredItems.length ? (
+                      <button
+                        type="button"
+                        onClick={() => setVisibleCount((prev) => Math.min(filteredItems.length, prev + 12))}
+                        className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-full border border-[#FDE047]/45 bg-gradient-to-r from-[#0B4F37] via-[#0F6B4A] to-[#0B4F37] px-5 text-xs font-extrabold text-[#FEF08A] shadow-md transition-transform hover:brightness-110 active:scale-95"
+                      >
+                        <ChevronDown className="h-4 w-4" />
+                        {isEn
+                          ? `More Games (+${filteredItems.length - visibleCount})`
+                          : `আরো গেম দেখুন (+${filteredItems.length - visibleCount}টি)`}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setVisibleCount(12)}
+                        className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-full border border-emerald-400/35 bg-[#04281B] px-5 text-xs font-bold text-emerald-100 transition-colors hover:border-[#FDE047]/50"
+                      >
+                        <ChevronUp className="h-4 w-4" />
+                        {isEn ? 'Show Less' : 'কম দেখুন'}
+                      </button>
+                    )}
+                  </div>
+                )}
+              </>
             )}
           </section>
         </div>
       </div>
+
+      {/* Latest Winners Feed */}
+      <LatestWinnersFeed />
     </div>
   );
 }

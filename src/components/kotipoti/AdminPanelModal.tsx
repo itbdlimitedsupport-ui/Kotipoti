@@ -35,6 +35,7 @@ import {
   type CloudSportsMatch,
   type CloudSupportMessage,
   type CloudSupportThread,
+  type SportsType,
 } from '../../firebase/kotipotiSync';
 import { formatBdt, getTurnoverStatus } from '../../utils/kotipotiFormat';
 import {
@@ -81,14 +82,33 @@ export function AdminPanelModal() {
     adminDeleteMatch,
     giftCodes,
     ffTournaments,
+    adminFfRegistrations,
+    feedbacks,
+    latestWinners,
     adminSaveGiftCode,
     adminDeleteGiftCode,
     adminSaveTournament,
     adminDeleteTournament,
+    adminAwardTournamentWinner,
+    adminMarkFeedbackReviewed,
+    adminDeleteFeedback,
+    adminSaveWinner,
+    adminDeleteWinner,
   } = useKotipoti();
 
   const [tab, setTab] = useState<
-    'overview' | 'banners' | 'chat' | 'matches' | 'channels' | 'requests' | 'users' | 'games' | 'gift' | 'tournaments'
+    | 'overview'
+    | 'banners'
+    | 'chat'
+    | 'matches'
+    | 'channels'
+    | 'requests'
+    | 'users'
+    | 'games'
+    | 'gift'
+    | 'tournaments'
+    | 'feedback'
+    | 'winners'
   >('overview');
   const [draft, setDraft] = useState<CloudAppSettings>(appSettings);
   const [search, setSearch] = useState('');
@@ -112,7 +132,7 @@ export function AdminPanelModal() {
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
   // New match draft
-  const [mSport, setMSport] = useState<'cricket' | 'football'>('cricket');
+  const [mSport, setMSport] = useState<SportsType>('cricket');
   const [mLeague, setMLeague] = useState('');
   const [mHome, setMHome] = useState('');
   const [mAway, setMAway] = useState('');
@@ -146,6 +166,14 @@ export function AdminPanelModal() {
   const [ffTime, setFfTime] = useState('রাত ৯:০০টা');
   const [ffRoomId, setFfRoomId] = useState('');
   const [ffRoomPass, setFfRoomPass] = useState('');
+  const [ffWinnerPick, setFfWinnerPick] = useState<Record<string, string>>({});
+  const [ffWinnerPrize, setFfWinnerPrize] = useState<Record<string, string>>({});
+
+  // Latest Winner CRUD draft
+  const [wnName, setWnName] = useState('');
+  const [wnGame, setWnGame] = useState('Boxing King');
+  const [wnAmount, setWnAmount] = useState('2500');
+  const [wnImage, setWnImage] = useState('');
 
   useEffect(() => {
     setDraft(appSettings);
@@ -312,6 +340,8 @@ export function AdminPanelModal() {
                 { id: 'users', label: `ইউজারস (${adminUsers.length})`, icon: Users },
                 { id: 'gift', label: `গিফট কোড (${giftCodes.length})`, icon: Gift },
                 { id: 'tournaments', label: `টুর্নামেন্ট (${ffTournaments.length})`, icon: Trophy },
+                { id: 'feedback', label: `অভিযোগ (${feedbacks.filter((f) => f.status === 'pending').length})`, icon: MessageSquare },
+                { id: 'winners', label: `বিজয়ী (${latestWinners.length})`, icon: Trophy },
                 { id: 'games', label: `গেম কন্ট্রোল (${ALL_GAMES.length})`, icon: Gamepad2 },
               ].map((t) => {
                 const Icon = t.icon;
@@ -654,35 +684,32 @@ export function AdminPanelModal() {
                       নতুন ক্রিকেট / ফুটবল ম্যাচ ও মাল্টিপ্লায়ার যোগ করুন
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMSport('cricket');
-                          setMDrawOdd('0');
-                        }}
-                        className={`rounded-xl border py-2 text-xs font-bold ${
-                          mSport === 'cricket'
-                            ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
-                            : 'border-white/10 bg-black/30 text-slate-300'
-                        }`}
-                      >
-                        ক্রিকেট (Cricket)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMSport('football');
-                          if (mDrawOdd === '0') setMDrawOdd('3.20');
-                        }}
-                        className={`rounded-xl border py-2 text-xs font-bold ${
-                          mSport === 'football'
-                            ? 'border-sky-400 bg-sky-500/20 text-sky-200'
-                            : 'border-white/10 bg-black/30 text-slate-300'
-                        }`}
-                      >
-                        ফুটবল (Football)
-                      </button>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(
+                        [
+                          { id: 'cricket', label: 'ক্রিকেট', draw: '0' },
+                          { id: 'football', label: 'ফুটবল', draw: '3.20' },
+                          { id: 'basketball', label: 'বাস্কেটবল', draw: '0' },
+                          { id: 'table-tennis', label: 'টেবিল টেনিস', draw: '0' },
+                          { id: 'ice-hockey', label: 'আইস হকি', draw: '3.80' },
+                        ] as { id: SportsType; label: string; draw: string }[]
+                      ).map((sp) => (
+                        <button
+                          key={sp.id}
+                          type="button"
+                          onClick={() => {
+                            setMSport(sp.id);
+                            setMDrawOdd(sp.draw);
+                          }}
+                          className={`rounded-xl border px-3 py-1.5 text-xs font-bold ${
+                            mSport === sp.id
+                              ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
+                              : 'border-white/10 bg-black/30 text-slate-300'
+                          }`}
+                        >
+                          {sp.label}
+                        </button>
+                      ))}
                     </div>
 
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -1701,52 +1728,259 @@ export function AdminPanelModal() {
                     </button>
                   </div>
 
-                  <div className="space-y-2">
-                    {ffTournaments.map((t) => (
-                      <div
-                        key={t.id}
-                        className="kotipoti-glass flex items-center justify-between gap-2 rounded-2xl p-3 text-xs"
-                      >
-                        <div className="min-w-0">
-                          <p className="truncate font-bold text-white">{t.title}</p>
-                          <p className="text-[10px] text-slate-300">
-                            {t.mode} · {t.mapName} · প্রাইজ {formatBdt(t.prizePool, false)} · স্লট {t.joinedCount}/{t.maxSlots}
-                          </p>
-                          {t.roomId && (
-                            <p className="font-mono-num text-[10px] text-[#FDE047]">
-                              Room: {t.roomId} / {t.roomPass}
+                  <div className="space-y-3">
+                    {ffTournaments.map((t) => {
+                      const tourRegs = adminFfRegistrations.filter((r) => r.tournamentId === t.id);
+                      const pickedUid = ffWinnerPick[t.id] ?? tourRegs[0]?.ownerId ?? '';
+                      const prizeVal = ffWinnerPrize[t.id] ?? String(t.prizePool);
+                      return (
+                        <div
+                          key={t.id}
+                          className="kotipoti-glass space-y-2.5 rounded-2xl p-3 text-xs"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="truncate font-bold text-white">{t.title}</p>
+                              <p className="text-[10px] text-slate-300">
+                                {t.mode} · {t.mapName} · প্রাইজ {formatBdt(t.prizePool, false)} · স্লট {t.joinedCount}/{t.maxSlots}
+                              </p>
+                              {t.roomId && (
+                                <p className="font-mono-num text-[10px] text-[#FDE047]">
+                                  Room: {t.roomId} / {t.roomPass}
+                                </p>
+                              )}
+                              {t.winnerIgn && (
+                                <p className="text-[10px] font-black text-emerald-300">
+                                  বিজয়ী: {t.winnerIgn} ({formatBdt(t.winnerPrize ?? 0, false)})
+                                </p>
+                              )}
+                            </div>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setFfId(t.id);
+                                  setFfTitle(t.title);
+                                  setFfMode(t.mode);
+                                  setFfMap(t.mapName);
+                                  setFfFee(String(t.entryFee));
+                                  setFfPrize(String(t.prizePool));
+                                  setFfSlots(String(t.maxSlots));
+                                  setFfTime(t.startTime);
+                                  setFfRoomId(t.roomId || '');
+                                  setFfRoomPass(t.roomPass || '');
+                                }}
+                                className="rounded-lg border border-white/15 bg-white/10 px-2.5 py-1.5 text-[10px] font-bold text-[#22D3EE]"
+                              >
+                                এডিট
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void adminDeleteTournament(t.id)}
+                                className="flex h-8 w-8 items-center justify-center rounded-lg bg-rose-500/20 text-rose-300"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Registered Players + Winner Selection */}
+                          <div className="space-y-2 rounded-xl border border-white/10 bg-black/35 p-2.5">
+                            <p className="text-[10px] font-bold text-amber-200">
+                              নিবন্ধিত খেলোয়াড় ({tourRegs.length})
                             </p>
-                          )}
+                            {tourRegs.length === 0 ? (
+                              <p className="text-[10px] text-slate-400">এখনো কেউ নিবন্ধন করেনি।</p>
+                            ) : (
+                              <>
+                                <div className="max-h-24 space-y-1 overflow-y-auto text-[10px]">
+                                  {tourRegs.map((r) => (
+                                    <div key={r.id} className="flex justify-between rounded bg-white/5 px-2 py-1">
+                                      <span className="font-bold text-white">{r.ffIgn} ({r.ownerName})</span>
+                                      <span className="font-mono-num text-cyan-200">UID: {r.ffUid}</span>
+                                    </div>
+                                  ))}
+                                </div>
+                                <div className="flex flex-wrap gap-1.5 pt-1">
+                                  <select
+                                    value={pickedUid}
+                                    onChange={(e) => setFfWinnerPick((p) => ({ ...p, [t.id]: e.target.value }))}
+                                    className="flex-1 rounded-lg border border-white/15 bg-[#111827] px-2 py-1.5 text-[10px] text-white"
+                                  >
+                                    {tourRegs.map((r) => (
+                                      <option key={r.id} value={r.ownerId}>
+                                        {r.ffIgn} (UID: {r.ffUid})
+                                      </option>
+                                    ))}
+                                  </select>
+                                  <input
+                                    type="number"
+                                    value={prizeVal}
+                                    onChange={(e) => setFfWinnerPrize((p) => ({ ...p, [t.id]: e.target.value }))}
+                                    className="font-mono-num w-20 rounded-lg border border-white/15 bg-black/40 px-2 py-1.5 text-[10px] text-amber-200"
+                                    placeholder="৳"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const reg = tourRegs.find((x) => x.ownerId === pickedUid);
+                                      if (!reg) return;
+                                      void adminAwardTournamentWinner({
+                                        tournament: t,
+                                        winnerUid: reg.ownerId,
+                                        winnerIgn: reg.ffIgn,
+                                        prizeAmount: Math.max(0, Number(prizeVal) || t.prizePool),
+                                      });
+                                    }}
+                                    className="rounded-lg bg-emerald-600 px-3 py-1.5 text-[10px] font-black text-white"
+                                  >
+                                    বিজয়ী ঘোষণা ও পুরস্কার দিন
+                                  </button>
+                                </div>
+                              </>
+                            )}
+                          </div>
                         </div>
-                        <div className="flex shrink-0 items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setFfId(t.id);
-                              setFfTitle(t.title);
-                              setFfMode(t.mode);
-                              setFfMap(t.mapName);
-                              setFfFee(String(t.entryFee));
-                              setFfPrize(String(t.prizePool));
-                              setFfSlots(String(t.maxSlots));
-                              setFfTime(t.startTime);
-                              setFfRoomId(t.roomId || '');
-                              setFfRoomPass(t.roomPass || '');
-                            }}
-                            className="rounded-lg border border-white/15 bg-white/10 px-2.5 py-1.5 text-[10px] font-bold text-[#22D3EE]"
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {tab === 'feedback' && (
+                <div className="space-y-3">
+                  {feedbacks.length === 0 ? (
+                    <p className="py-8 text-center text-xs text-slate-400">
+                      এখনো কোনো অভিযোগ বা পরামর্শ আসেনি।
+                    </p>
+                  ) : (
+                    feedbacks.map((fb) => (
+                      <div key={fb.id} className="kotipoti-glass space-y-2 rounded-2xl p-3.5 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <span className="font-bold text-white">{fb.ownerName}</span>
+                            <span className="ml-2 rounded bg-white/10 px-2 py-0.5 text-[10px] text-amber-200">
+                              {fb.category}
+                            </span>
+                          </div>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[9px] font-black ${
+                              fb.status === 'reviewed'
+                                ? 'bg-emerald-500/20 text-emerald-300'
+                                : 'bg-amber-500/20 text-amber-200'
+                            }`}
                           >
-                            এডিট
-                          </button>
+                            {fb.status === 'reviewed' ? 'পর্যালোচিত' : 'অপেক্ষমাণ'}
+                          </span>
+                        </div>
+                        <p className="whitespace-pre-wrap text-slate-200">{fb.message}</p>
+                        {fb.attachmentName && (
+                          <p className="text-[10px] text-cyan-300">সংযুক্ত ফাইল: {fb.attachmentName}</p>
+                        )}
+                        <div className="flex items-center justify-end gap-2 pt-1">
+                          {fb.status !== 'reviewed' && (
+                            <button
+                              type="button"
+                              onClick={() => void adminMarkFeedbackReviewed(fb.id)}
+                              className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[10px] font-bold text-white"
+                            >
+                              <Check className="h-3 w-3" /> পর্যালোচিত
+                            </button>
+                          )}
                           <button
                             type="button"
-                            onClick={() => void adminDeleteTournament(t.id)}
-                            className="flex h-8 w-8 items-center justify-center rounded-lg bg-rose-500/20 text-rose-300"
+                            onClick={() => void adminDeleteFeedback(fb.id)}
+                            className="flex h-7 w-7 items-center justify-center rounded-lg bg-rose-500/20 text-rose-300"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
                         </div>
                       </div>
-                    ))}
+                    ))
+                  )}
+                </div>
+              )}
+
+              {tab === 'winners' && (
+                <div className="space-y-4">
+                  <div className="kotipoti-glass space-y-2.5 rounded-2xl border-amber-400/35 p-4 text-xs">
+                    <p className="font-bold text-[#FDE68A]">নতুন সর্বশেষ বিজয়ী যোগ করুন</p>
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        value={wnName}
+                        onChange={(e) => setWnName(e.target.value)}
+                        placeholder="নাম (যেমন: ****rul)"
+                        className="rounded-xl border border-white/15 bg-black/40 px-3 py-2 text-white outline-none"
+                      />
+                      <input
+                        type="text"
+                        value={wnGame}
+                        onChange={(e) => setWnGame(e.target.value)}
+                        placeholder="গেমের নাম"
+                        className="rounded-xl border border-white/15 bg-black/40 px-3 py-2 text-white outline-none"
+                      />
+                      <input
+                        type="number"
+                        value={wnAmount}
+                        onChange={(e) => setWnAmount(e.target.value)}
+                        placeholder="পরিমাণ (৳)"
+                        className="font-mono-num rounded-xl border border-white/15 bg-black/40 px-3 py-2 text-white outline-none"
+                      />
+                      <input
+                        type="text"
+                        value={wnImage}
+                        onChange={(e) => setWnImage(e.target.value)}
+                        placeholder="ছবির URL (ঐচ্ছিক)"
+                        className="rounded-xl border border-white/15 bg-black/40 px-3 py-2 text-white outline-none"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!wnName.trim() || !wnGame.trim()) return;
+                        void adminSaveWinner({
+                          maskedName: wnName.trim(),
+                          gameTitle: wnGame.trim(),
+                          amount: Math.max(1, Number(wnAmount) || 500),
+                          imageUrl: wnImage.trim() || undefined,
+                        });
+                        setWnName('');
+                        setWnImage('');
+                      }}
+                      className="kotipoti-gold-btn min-h-[40px] w-full rounded-full text-xs font-bold"
+                    >
+                      বিজয়ী যুক্ত করুন
+                    </button>
+                  </div>
+
+                  <div className="space-y-2">
+                    {latestWinners.length === 0 ? (
+                      <p className="py-6 text-center text-xs text-slate-400">
+                        এখনো কোনো বিজয়ীর রেকর্ড যোগ করা হয়নি।
+                      </p>
+                    ) : (
+                      latestWinners.map((w) => (
+                        <div
+                          key={w.id}
+                          className="kotipoti-glass flex items-center justify-between gap-2 rounded-2xl p-3 text-xs"
+                        >
+                          <div>
+                            <p className="font-bold text-white">{w.maskedName} · {w.gameTitle}</p>
+                            <p className="font-mono-num text-[11px] font-black text-[#FDE047]">
+                              {formatBdt(w.amount, false)}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void adminDeleteWinner(w.id)}
+                            className="flex h-8 w-8 items-center justify-center rounded-lg bg-rose-500/20 text-rose-300"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      ))
+                    )}
                   </div>
                 </div>
               )}

@@ -42,6 +42,11 @@ import { SlotGamePage, type SlotVariant } from './components/kotipoti/games/Slot
 import { SportsPickPage } from './components/kotipoti/games/SportsPickPage';
 import { TrxWinGoPage } from './components/kotipoti/games/TrxWinGoPage';
 import { VideoWinGoPage } from './components/kotipoti/games/VideoWinGoPage';
+import { FeedbackPage } from './components/kotipoti/FeedbackPage';
+import { BoxingKingGamePage } from './components/kotipoti/games/BoxingKingGamePage';
+import { IceFishingGamePage } from './components/kotipoti/games/IceFishingGamePage';
+import { MegaAceGamePage } from './components/kotipoti/games/MegaAceGamePage';
+import { TradingGamePage } from './components/kotipoti/games/TradingGamePage';
 import { WildBountyGamePage } from './components/kotipoti/games/WildBountyGamePage';
 import { WinGoPage } from './components/kotipoti/games/WinGoPage';
 import { KotipotiHomeView } from './components/kotipoti/KotipotiHomeView';
@@ -273,6 +278,105 @@ function KotipotiShell() {
           onBack={() => handleNavigate('home')}
           onOpenDeposit={() => handleNavigate('deposit')}
           onOpenWithdraw={() => handleNavigate('withdraw')}
+        />
+        <AdminPanelModal />
+        {toastMessage && <ToastBanner message={toastMessage} />}
+      </div>
+    );
+  }
+
+  if (route === 'feedback') {
+    return (
+      <div className="mx-auto min-h-screen w-full max-w-[480px] bg-[#F8FAFC] shadow-[0_0_80px_rgba(0,0,0,0.75)]">
+        <FeedbackPage
+          onBack={() => handleNavigate('profile')}
+          onOpenChat={() => setLiveChatOpen(true)}
+        />
+        <LiveChatModal open={liveChatOpen} onClose={() => setLiveChatOpen(false)} />
+        <AdminPanelModal />
+        {toastMessage && <ToastBanner message={toastMessage} />}
+      </div>
+    );
+  }
+
+  if (route === 'rewards') {
+    return (
+      <div className="mx-auto min-h-screen w-full max-w-[480px] bg-white shadow-[0_0_80px_rgba(0,0,0,0.75)]">
+        <KotipotiRewardsView
+          onBack={() => handleNavigate('home')}
+          onOpenSupport={() => setLiveChatOpen(true)}
+        />
+        <LiveChatModal open={liveChatOpen} onClose={() => setLiveChatOpen(false)} />
+        <AdminPanelModal />
+        {toastMessage && <ToastBanner message={toastMessage} />}
+      </div>
+    );
+  }
+
+  if (route === 'sports-pick') {
+    return (
+      <div className="mx-auto min-h-screen w-full max-w-[480px] bg-[#F1F5F9] shadow-[0_0_80px_rgba(0,0,0,0.75)]">
+        <SportsPickPage
+          key={sportsPickInitial}
+          initialSport={sportsPickInitial}
+          apiMatches={feed.matches}
+          apiSourceLabel={feed.provenance?.sourceLabel ?? 'Admin Controlled'}
+          onBackHome={() => handleNavigate('home')}
+          onOpenWallet={() => handleNavigate('profile')}
+          onOpenTelemetry={() => handleOpenSportsHub('matches')}
+          onOpenCricketMarkets={(m) => setSelectedCricketMatch(m)}
+        />
+        <AdminPanelModal />
+        {toastMessage && <ToastBanner message={toastMessage} />}
+      </div>
+    );
+  }
+
+  if (route === 'games' && activeGame === 'boxing-king') {
+    return (
+      <div className="mx-auto min-h-screen w-full max-w-[480px] bg-[#160B28] shadow-[0_0_80px_rgba(0,0,0,0.75)]">
+        <BoxingKingGamePage
+          onBack={() => handleNavigate('home')}
+          onDeposit={() => openWallet('deposit')}
+        />
+        <AdminPanelModal />
+        {toastMessage && <ToastBanner message={toastMessage} />}
+      </div>
+    );
+  }
+
+  if (route === 'games' && activeGame === 'mega-ace') {
+    return (
+      <div className="mx-auto min-h-screen w-full max-w-[480px] bg-[#062C2B] shadow-[0_0_80px_rgba(0,0,0,0.75)]">
+        <MegaAceGamePage
+          onBack={() => handleNavigate('home')}
+          onDeposit={() => openWallet('deposit')}
+        />
+        <AdminPanelModal />
+        {toastMessage && <ToastBanner message={toastMessage} />}
+      </div>
+    );
+  }
+
+  if (route === 'games' && activeGame === 'ice-fishing') {
+    return (
+      <div className="mx-auto min-h-screen w-full max-w-[480px] bg-[#07263A] shadow-[0_0_80px_rgba(0,0,0,0.75)]">
+        <IceFishingGamePage
+          onBack={() => handleNavigate('home')}
+          onDeposit={() => openWallet('deposit')}
+        />
+        <AdminPanelModal />
+        {toastMessage && <ToastBanner message={toastMessage} />}
+      </div>
+    );
+  }
+
+  if (route === 'games' && activeGame === 'trading-pro') {
+    return (
+      <div className="mx-auto min-h-screen w-full max-w-[480px] bg-[#02050A] shadow-[0_0_80px_rgba(0,0,0,0.75)]">
+        <TradingGamePage
+          onBack={() => handleNavigate('home')}
+          onDeposit={() => openWallet('deposit')}
         />
         <AdminPanelModal />
         {toastMessage && <ToastBanner message={toastMessage} />}
@@ -568,21 +672,6 @@ function KotipotiShell() {
             </ErrorBoundary>
           )}
 
-          {route === 'sports-pick' && (
-            <ErrorBoundary title="স্পোর্টস পিক পেজ লোড করতে সমস্যা হয়েছে">
-              <SportsPickPage
-                key={sportsPickInitial}
-                initialSport={sportsPickInitial}
-                apiMatches={feed.matches}
-                apiSourceLabel={feed.provenance?.sourceLabel ?? 'Simulated / Delayed Feed'}
-                onBackHome={() => handleNavigate('home')}
-                onOpenWallet={() => openWallet('deposit')}
-                onOpenTelemetry={() => handleOpenSportsHub('matches')}
-                onOpenCricketMarkets={(m) => setSelectedCricketMatch(m)}
-              />
-            </ErrorBoundary>
-          )}
-
           {route === 'free-games' && (
             <ErrorBoundary title="ফ্রি PC গেমস ক্যাটালগ লোড করতে সমস্যা হয়েছে">
               <FreeGamesCatalogPage onBackHome={() => handleNavigate('home')} />
@@ -630,12 +719,6 @@ function KotipotiShell() {
             </ErrorBoundary>
           )}
 
-          {route === 'rewards' && (
-            <ErrorBoundary title="রেফারেল ড্যাশবোর্ড লোড করতে সমস্যা হয়েছে">
-              <KotipotiRewardsView />
-            </ErrorBoundary>
-          )}
-
           {(route === 'profile' || route === 'security') && (
             <ErrorBoundary title="সদস্য সেন্টার লোড করতে সমস্যা হয়েছে">
               <KotipotiProfileView
@@ -648,6 +731,7 @@ function KotipotiShell() {
                 onOpenGiftCode={() => handleNavigate('gift-code')}
                 onOpenFreeFire={() => handleNavigate('free-fire')}
                 onOpenSupport={() => setLiveChatOpen(true)}
+                onOpenFeedback={() => handleNavigate('feedback')}
                 onOpenFaq={() => setInfoModal('faq')}
                 onOpenDownload={() => setInfoModal('download')}
               />
@@ -678,7 +762,7 @@ function KotipotiShell() {
         >
           <div className="relative grid h-[68px] grid-cols-5 items-center px-1">
             <BottomNavButton
-              active={route === 'home' || route === 'games' || route === 'sports-pick' || isWideView}
+              active={route === 'home' || route === 'games' || isWideView}
               label={isEn ? 'Home' : 'হোম'}
               onClick={() => handleNavigate('home')}
               icon={<Home className="h-5 w-5" />}
@@ -700,7 +784,7 @@ function KotipotiShell() {
               </button>
             </div>
             <BottomNavButton
-              active={route === 'rewards'}
+              active={false}
               label={isEn ? 'Invite' : 'আমন্ত্রণ'}
               onClick={() => handleNavigate('rewards')}
               icon={<Trophy className="h-5 w-5" />}

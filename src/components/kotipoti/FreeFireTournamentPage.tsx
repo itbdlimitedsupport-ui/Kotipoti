@@ -112,6 +112,20 @@ export function FreeFireTournamentPage({ onBackHome }: { onBackHome: () => void 
                 </div>
               </div>
 
+              {t.winnerIgn && (
+                <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#FDE047]/60 bg-gradient-to-r from-[#78350F] via-[#B45309] to-[#78350F] px-3.5 py-2.5 text-xs shadow-lg">
+                  <div className="flex items-center gap-2 font-extrabold text-[#FEF08A]">
+                    <Trophy className="h-4 w-4 shrink-0" />
+                    <span>চ্যাম্পিয়ন: {t.winnerIgn}</span>
+                  </div>
+                  {typeof t.winnerPrize === 'number' && t.winnerPrize > 0 && (
+                    <span className="font-mono-num shrink-0 rounded-full bg-black/35 px-2.5 py-0.5 font-black text-white">
+                      {formatBdt(t.winnerPrize, false)}
+                    </span>
+                  )}
+                </div>
+              )}
+
               {joined ? (
                 <div className="space-y-1.5 rounded-2xl border border-emerald-400/35 bg-emerald-500/15 p-3 text-xs">
                   <p className="inline-flex items-center gap-1.5 font-extrabold text-emerald-300">
@@ -138,7 +152,7 @@ export function FreeFireTournamentPage({ onBackHome }: { onBackHome: () => void 
                   }}
                   className="kotipoti-gold-btn min-h-[44px] w-full rounded-full text-xs font-extrabold disabled:opacity-50"
                 >
-                  {t.joinedCount >= t.maxSlots ? 'স্লট পূর্ণ' : 'এখনই রেজিস্ট্রেশন করুন'}
+                  {t.status === 'completed' ? 'টুর্নামেন্ট সমাপ্ত' : t.joinedCount >= t.maxSlots ? 'স্লট পূর্ণ' : 'এখনই রেজিস্ট্রেশন করুন'}
                 </button>
               )}
             </article>

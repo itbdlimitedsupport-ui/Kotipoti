@@ -70,7 +70,14 @@ export type PlayableGameId =
   | 'bombing-fishing'
   | 'golden-mermaid'
   | 'dragon-reef'
-  | 'royal-shark';
+  | 'royal-shark'
+  // Turn 13 New Games (Boxing King, Mega Ace, Ice Fishing Live, BTi Sports)
+  | 'boxing-king'
+  | 'mega-ace'
+  | 'ice-fishing'
+  | 'bti-sports'
+  // Turn 16 Candlestick Trading Game
+  | 'trading-pro';
 
 export interface KotipotiModuleItem {
   id: string;
@@ -159,6 +166,10 @@ export const KOTIPOTI_ASSETS = {
   motoRacingArt: '/assets/aistudio/lotterycategory_202504301652585yn2_47d74580.png',
   videoWingoArt: '/assets/aistudio/lotterycategory_202506111130281719_1722d856.png',
   wildBountyPoster: '/assets/aistudio/Screenshot_20261226-010635_686be586.png',
+  boxingKingPoster: '/assets/aistudio/images__15__7f922c8d.jpeg',
+  megaAcePoster: '/assets/aistudio/images__16__f4c2fc10.jpeg',
+  iceFishingWheel: '/assets/aistudio/Screenshot_20261226-200648_69978c8f.png',
+  tradingPoster: '/assets/aistudio/maxim-hopman-fiXLQXAhCfk-unsplash_c865c225.jpg',
   footballHero: '/src/assets/images/hero_football_stadium_1797877246165.jpg',
   cricketHero: '/src/assets/images/hero_cricket_ground_1797877244965.jpg',
   drawBackdrop: '/src/assets/images/draw_studio_backdrop_1797877245538.jpg',
@@ -220,6 +231,81 @@ export const DEFAULT_BANNERS: BannerItem[] = [
 ];
 
 export const MODULE_ITEMS: KotipotiModuleItem[] = [
+  // ── Turn 13 Spotlight Games (Boxing King, Mega Ace, Ice Fishing Live, BTi Sports) ──
+  {
+    id: 'game-boxing-king',
+    titleBn: 'বক্সিং কিং (Boxing King)',
+    titleEn: 'Boxing King',
+    provider: 'JILI',
+    category: 'slots',
+    badge: 'HOT',
+    image: KOTIPOTI_ASSETS.boxingKingPoster,
+    accentFrom: '#581C87',
+    accentTo: '#991B1B',
+    iconKey: 'flame',
+    descriptionBn: '৫×৫ ক্যাসকেডিং স্লট, WILD চ্যাম্পিয়নশিপ বেল্ট, SCATTER Bell ফ্রি স্পিন ও কম্বো মাল্টিপ্লায়ার!',
+    rtpNote: 'ক্যাসকেডিং ৫×৫ স্লট',
+    gameId: 'boxing-king',
+  },
+  {
+    id: 'game-mega-ace',
+    titleBn: 'মেগা এস (Mega Ace)',
+    titleEn: 'Mega Ace',
+    provider: 'JILI',
+    category: 'slots',
+    badge: 'NEW',
+    image: KOTIPOTI_ASSETS.megaAcePoster,
+    accentFrom: '#0F766E',
+    accentTo: '#042F2E',
+    iconKey: 'crown',
+    descriptionBn: '9000 WAYS ৬-রিল কার্ড স্লট, গোল্ডেন কার্ড → WILD জোকার ও EX ×2×3×4×5 মাল্টিপ্লায়ার!',
+    rtpNote: '9000 WAYS ক্যাসকেডিং কার্ড',
+    gameId: 'mega-ace',
+  },
+  {
+    id: 'game-ice-fishing',
+    titleBn: 'আইস ফিশিং লাইভ',
+    titleEn: 'Ice Fishing Live',
+    provider: 'Live Studio',
+    category: 'live',
+    badge: 'LIVE',
+    image: KOTIPOTI_ASSETS.iceFishingWheel,
+    accentFrom: '#0284C7',
+    accentTo: '#0C4A6E',
+    iconKey: 'fish',
+    descriptionBn: '৫৩-সেগমেন্ট আর্কটিক হুইল, 1:1 লিফ বেট ও ৫০০× পর্যন্ত LIL BLUES / BIG ORANGES / HUGE REDS বোনাস!',
+    rtpNote: 'লাইভ হুইল গেম',
+    gameId: 'ice-fishing',
+  },
+  {
+    id: 'mod-bti-sports',
+    titleBn: 'BTi স্পোর্টস (লাইভ)',
+    titleEn: 'BTi Sports',
+    provider: 'BTi',
+    category: 'sports',
+    badge: 'BTi',
+    accentFrom: '#1E293B',
+    accentTo: '#065F46',
+    iconKey: 'trophy',
+    descriptionBn: '১০০% অ্যাডমিন নিয়ন্ত্রিত ক্রিকেট, ফুটবল, বাস্কেটবল, টেবিল টেনিস ও আইস হকি মার্কেট!',
+    rtpNote: 'Admin Controlled Sports Hub',
+    isSportsHub: true,
+  },
+  {
+    id: 'game-trading-pro',
+    titleBn: 'ট্রেডিং গেম (Buy/Sell)',
+    titleEn: 'Trading Pro',
+    provider: 'Trading Studio',
+    category: 'crash',
+    badge: 'LIVE',
+    image: KOTIPOTI_ASSETS.tradingPoster,
+    accentFrom: '#064E3B',
+    accentTo: '#02050A',
+    iconKey: 'coins',
+    descriptionBn: 'লাইভ ক্যান্ডেলস্টিক চার্ট (MA7/14/25), BTC/ETH/Gold/EUR জোড়ায় Buy বা Sell ট্রেড করে ১.৮৮× পর্যন্ত জিতুন!',
+    rtpNote: 'লাইভ Buy / Sell ট্রেডিং',
+    gameId: 'trading-pro',
+  },
   // ── Turn 11 Spotlight Games (Ludo, Carrom, Free Fire Tournament, Lottery Suite) ──
   {
     id: 'game-ludo-boss',
@@ -1088,6 +1174,7 @@ export const DRAWER_LINKS: { id: string; labelBn: string; labelEn: string; route
   { id: 'security', labelBn: 'সুরক্ষা কেন্দ্র', labelEn: 'Security Center', action: 'security' },
   { id: 'rewards', labelBn: 'আমন্ত্রণ ও রেফারেল', labelEn: 'Invite & Referral', route: 'rewards' },
   { id: 'live-chat', labelBn: 'লাইভ চ্যাট সাপোর্ট', labelEn: 'Live Chat Support', action: 'live-chat' },
+  { id: 'feedback', labelBn: 'অভিযোগ / পরামর্শ', labelEn: 'Feedback & Complaints', route: 'feedback' },
   { id: 'server', labelBn: 'API ও সার্ভার স্ট্যাটাস', labelEn: 'API Status', route: 'architecture' },
   { id: 'lang', labelBn: 'ভাষা (বাংলা/English)', labelEn: 'Language (EN/BN)', action: 'language' },
   { id: 'support', labelBn: 'গ্রাহক সেবা', labelEn: 'Support', action: 'support' },

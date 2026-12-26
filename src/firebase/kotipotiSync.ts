@@ -8,6 +8,7 @@ import {
   onSnapshot,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -17,6 +18,8 @@ import {
 } from 'firebase/firestore';
 import { DEFAULT_APP_SETTINGS, type BannerActionType, type BannerItem } from '../data/kotipotiData';
 import type { WalletChannelType } from '../utils/kotipotiFormat';
+import { resolveSportsBetSettlement, type SportsSettlementResult } from '../utils/sportsSettlement';
+import { computeWalletRequestSubmitDelta, computeWalletReviewDelta } from '../utils/walletLedger';
 import { OperationType, db, handleFirestoreError } from './config';
 
 export type LanguageCode = 'bn' | 'en';
@@ -70,6 +73,10 @@ export interface CloudPrivateInfo {
   phone?: string;
   boundWalletMethod?: string;
   boundWalletNumber?: string;
+  boundWalletsJson?: string;
+  cryptoWallet?: string;
+  hasTxPin?: boolean;
+  txPinHash?: string;
 }
 
 export type CloudTxType =
@@ -137,9 +144,11 @@ export interface CloudFavorite {
   category: string;
 }
 
+export type SportsType = 'cricket' | 'football' | 'basketball' | 'table-tennis' | 'ice-hockey';
+
 export interface CloudSportsMatch {
   id: string;
-  sport: 'cricket' | 'football';
+  sport: SportsType;
   league: string;
   homeTeam: string;
   awayTeam: string;
@@ -337,6 +346,10 @@ export async function loadOrCreateUserProfile(params: {
             phone: typeof pd.phone === 'string' ? pd.phone : undefined,
             boundWalletMethod: typeof pd.boundWalletMethod === 'string' ? pd.boundWalletMethod : undefined,
             boundWalletNumber: typeof pd.boundWalletNumber === 'string' ? pd.boundWalletNumber : undefined,
+            boundWalletsJson: typeof pd.boundWalletsJson === 'string' ? pd.boundWalletsJson : undefined,
+            cryptoWallet: typeof pd.cryptoWallet === 'string' ? pd.cryptoWallet : undefined,
+            hasTxPin: Boolean(pd.hasTxPin),
+            txPinHash: typeof pd.txPinHash === 'string' ? pd.txPinHash : undefined,
           };
         }
       } catch {
@@ -429,7 +442,16 @@ export async function updateProfilePreferences(
 
 export async function updatePrivateInfo(
   uid: string,
-  patch: { email?: string; phone?: string; boundWalletMethod?: string; boundWalletNumber?: string },
+  patch: {
+    email?: string;
+    phone?: string;
+    boundWalletMethod?: string;
+    boundWalletNumber?: string;
+    boundWalletsJson?: string;
+    cryptoWallet?: string;
+    hasTxPin?: boolean;
+    txPinHash?: string;
+  },
 ): Promise<void> {
   const path = `users/${uid}/private/info`;
   try {
@@ -445,6 +467,14 @@ export async function updatePrivateInfo(
         ...(patch.boundWalletNumber !== undefined
           ? { boundWalletNumber: patch.boundWalletNumber.slice(0, 32) }
           : {}),
+        ...(patch.boundWalletsJson !== undefined
+          ? { boundWalletsJson: patch.boundWalletsJson.slice(0, 4000) }
+          : {}),
+        ...(patch.cryptoWallet !== undefined
+          ? { cryptoWallet: patch.cryptoWallet.slice(0, 120) }
+          : {}),
+        ...(patch.hasTxPin !== undefined ? { hasTxPin: Boolean(patch.hasTxPin) } : {}),
+        ...(patch.txPinHash !== undefined ? { txPinHash: patch.txPinHash.slice(0, 128) } : {}),
         updatedAt: serverTimestamp(),
       },
       { merge: true },
@@ -465,42 +495,99 @@ export async function createWalletRequest(params: {
   wantsBonus?: boolean;
   bonusAmount?: number;
   turnoverAdded?: number;
-}): Promise<CloudWalletRequest> {
+}): Promise<CloudWalletRequest & { nextBalance?: number }> {
   const reqId = `req_${Date.now()}_${Math.floor(Math.random() * 900 + 100)}`;
+  const txId = `tx_${Date.now()}_${Math.floor(Math.random() * 900 + 100)}`;
   const path = `walletRequests/${reqId}`;
+  const safeAmount = Math.max(1, Math.min(10_000_000, params.amount));
   const safeBonus = Math.max(0, Math.min(10_000_000, Math.round(Number(params.bonusAmount) || 0)));
   const safeTurnover = Math.max(0, Math.min(100_000_000, Math.round(Number(params.turnoverAdded) || 0)));
-  try {
-    await setDoc(doc(db, 'walletRequests', reqId), {
-      ownerId: params.ownerId,
-      ownerName: params.ownerName.slice(0, 80),
-      requestType: params.requestType,
-      method: params.method.slice(0, 40),
-      accountNumber: (params.accountNumber ?? '').slice(0, 32),
-      trxId: (params.trxId ?? '').slice(0, 64),
-      amount: Math.max(1, Math.min(10_000_000, params.amount)),
-      wantsBonus: Boolean(params.wantsBonus),
-      bonusAmount: safeBonus,
-      turnoverAdded: safeTurnover,
-      status: 'pending',
-      adminNote: '',
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
 
-    const txId = `tx_${Date.now()}_${Math.floor(Math.random() * 900 + 100)}`;
-    await setDoc(doc(db, 'users', params.ownerId, 'transactions', txId), {
-      ownerId: params.ownerId,
-      txType: params.requestType === 'deposit' ? 'deposit_request' : 'withdraw_request',
-      method: params.method.slice(0, 40),
-      amount: Math.max(1, Math.min(10_000_000, params.amount)),
-      status: 'pending',
-      note:
-        params.requestType === 'deposit'
-          ? `ডিপোজিট রিকোয়েস্ট (TrxID: ${params.trxId || 'N/A'})${safeBonus > 0 ? ` + বোনাস ৳${safeBonus}` : ''}`
-          : `উত্তোলন রিকোয়েস্ট (${params.accountNumber || 'N/A'})`,
-      createdAt: serverTimestamp(),
-    });
+  try {
+    let nextBalance: number | undefined;
+
+    if (params.requestType === 'withdraw') {
+      const userRef = doc(db, 'users', params.ownerId);
+      const reqRef = doc(db, 'walletRequests', reqId);
+      const txRef = doc(db, 'users', params.ownerId, 'transactions', txId);
+
+      nextBalance = await runTransaction(db, async (tx) => {
+        const userSnap = await tx.get(userRef);
+        if (!userSnap.exists()) {
+          throw new Error('USER_NOT_FOUND');
+        }
+        const currentBalance = Number(userSnap.data().demoBalance ?? 0);
+        const check = computeWalletRequestSubmitDelta({
+          requestType: 'withdraw',
+          amount: safeAmount,
+          currentBalance,
+        });
+        if (!check.ok) {
+          throw new Error('INSUFFICIENT_BALANCE');
+        }
+
+        tx.update(userRef, {
+          demoBalance: check.nextBalance,
+          updatedAt: serverTimestamp(),
+        });
+
+        tx.set(reqRef, {
+          ownerId: params.ownerId,
+          ownerName: params.ownerName.slice(0, 80),
+          requestType: 'withdraw',
+          method: params.method.slice(0, 40),
+          accountNumber: (params.accountNumber ?? '').slice(0, 32),
+          trxId: '',
+          amount: safeAmount,
+          wantsBonus: false,
+          bonusAmount: 0,
+          turnoverAdded: 0,
+          status: 'pending',
+          adminNote: '',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+
+        tx.set(txRef, {
+          ownerId: params.ownerId,
+          txType: 'withdraw_request',
+          method: params.method.slice(0, 40),
+          amount: safeAmount,
+          status: 'pending',
+          note: `উত্তোলন রিকোয়েস্ট (${params.accountNumber || 'N/A'}) — ব্যালেন্স কেটে রাখা হয়েছে`.slice(0, 160),
+          createdAt: serverTimestamp(),
+        });
+
+        return check.nextBalance;
+      });
+    } else {
+      await setDoc(doc(db, 'walletRequests', reqId), {
+        ownerId: params.ownerId,
+        ownerName: params.ownerName.slice(0, 80),
+        requestType: 'deposit',
+        method: params.method.slice(0, 40),
+        accountNumber: (params.accountNumber ?? '').slice(0, 32),
+        trxId: (params.trxId ?? '').slice(0, 64),
+        amount: safeAmount,
+        wantsBonus: Boolean(params.wantsBonus),
+        bonusAmount: safeBonus,
+        turnoverAdded: safeTurnover,
+        status: 'pending',
+        adminNote: '',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      await setDoc(doc(db, 'users', params.ownerId, 'transactions', txId), {
+        ownerId: params.ownerId,
+        txType: 'deposit_request',
+        method: params.method.slice(0, 40),
+        amount: safeAmount,
+        status: 'pending',
+        note: `ডিপোজিট রিকোয়েস্ট (TrxID: ${params.trxId || 'N/A'})${safeBonus > 0 ? ` + বোনাস ৳${safeBonus}` : ''}`.slice(0, 160),
+        createdAt: serverTimestamp(),
+      });
+    }
 
     const now = new Date().toISOString();
     return {
@@ -511,21 +598,26 @@ export async function createWalletRequest(params: {
       method: params.method,
       accountNumber: params.accountNumber,
       trxId: params.trxId,
-      amount: params.amount,
+      amount: safeAmount,
       wantsBonus: Boolean(params.wantsBonus),
       bonusAmount: safeBonus,
       turnoverAdded: safeTurnover,
       status: 'pending',
       createdAtIso: now,
       updatedAtIso: now,
+      nextBalance,
     };
   } catch (err) {
+    if (err instanceof Error && (err.message === 'INSUFFICIENT_BALANCE' || err.message === 'USER_NOT_FOUND')) {
+      throw err;
+    }
     handleFirestoreError(err, OperationType.CREATE, path);
   }
 }
 
 export async function recordCloudPlayRound(params: {
   uid: string;
+  playId?: string;
   nextBalance: number;
   nextTotalWagered: number;
   nextTotalWon: number;
@@ -539,7 +631,9 @@ export async function recordCloudPlayRound(params: {
   payout: number;
   status: 'won' | 'lost' | 'pending';
 }): Promise<CloudPlayHistoryItem> {
-  const playId = `play_${Date.now()}_${Math.floor(Math.random() * 900 + 100)}`;
+  const playId = params.playId
+    ? sanitizeId(params.playId)
+    : `play_${Date.now()}_${Math.floor(Math.random() * 900 + 100)}`;
   const path = `users/${params.uid}/playHistory/${playId}`;
   try {
     const updatePatch: Record<string, unknown> = {
@@ -798,70 +892,99 @@ export async function adminReviewWalletRequest(params: {
   request: CloudWalletRequest;
   decision: 'approved' | 'rejected';
   adminNote?: string;
-}): Promise<void> {
-  const reqPath = `walletRequests/${params.request.id}`;
-  try {
-    await updateDoc(doc(db, 'walletRequests', params.request.id), {
-      status: params.decision,
-      adminNote: (params.adminNote ?? '').slice(0, 160),
-      updatedAt: serverTimestamp(),
-    });
+}): Promise<{ refunded: boolean; applied: boolean; amount: number }> {
+  const safeReqId = sanitizeId(params.request.id);
+  const reqPath = `walletRequests/${safeReqId}`;
+  const reqRef = doc(db, 'walletRequests', safeReqId);
 
-    if (params.decision === 'approved') {
-      const userRef = doc(db, 'users', params.request.ownerId);
-      const userSnap = await getDoc(userRef);
-      const bonusAmount =
-        params.request.requestType === 'deposit' && params.request.wantsBonus
-          ? Math.max(0, Number(params.request.bonusAmount ?? 0))
-          : 0;
-      const turnoverAdded =
-        params.request.requestType === 'deposit' && bonusAmount > 0
-          ? Math.max(0, Number(params.request.turnoverAdded ?? 0))
-          : 0;
+  try {
+    return await runTransaction(db, async (tx) => {
+      const reqSnap = await tx.get(reqRef);
+      if (!reqSnap.exists()) {
+        return { refunded: false, applied: false, amount: 0 };
+      }
+      const rd = reqSnap.data();
+      const ownerId = String(rd.ownerId ?? params.request.ownerId);
+      const userRef = doc(db, 'users', ownerId);
+      const userSnap = await tx.get(userRef);
+
+      const reqType = (rd.requestType === 'withdraw' ? 'withdraw' : 'deposit') as 'deposit' | 'withdraw';
+      const reqStatus = String(rd.status ?? 'pending') as 'pending' | 'approved' | 'rejected';
+      const amount = Math.max(0, Number(rd.amount ?? params.request.amount ?? 0));
+      const method = String(rd.method ?? params.request.method ?? '').slice(0, 40);
+      const hasUsedBonus = userSnap.exists() ? Boolean(userSnap.data().hasUsedFirstDepositBonus) : false;
+
+      const delta = computeWalletReviewDelta({
+        requestType: reqType,
+        currentStatus: reqStatus,
+        decision: params.decision,
+        amount,
+        wantsBonus: Boolean(rd.wantsBonus),
+        bonusAmount: Number(rd.bonusAmount ?? 0),
+        turnoverAdded: Number(rd.turnoverAdded ?? 0),
+        hasUsedFirstDepositBonus: hasUsedBonus,
+      });
+
+      if (!delta.allowed) {
+        return { refunded: false, applied: false, amount: 0 };
+      }
+
+      tx.update(reqRef, {
+        status: params.decision,
+        adminNote: (params.adminNote ?? '').slice(0, 160),
+        updatedAt: serverTimestamp(),
+      });
 
       if (userSnap.exists()) {
         const ud = userSnap.data();
         const current = Number(ud.demoBalance ?? 0);
-        const alreadyUsed = Boolean(ud.hasUsedFirstDepositBonus);
-        const appliedBonus = alreadyUsed ? 0 : bonusAmount;
-        const appliedTurnover =
-          params.request.requestType === 'deposit'
-            ? appliedBonus > 0
-              ? Math.max(params.request.amount, turnoverAdded)
-              : Math.max(0, params.request.amount)
-            : 0;
-        const delta =
-          params.request.requestType === 'deposit'
-            ? params.request.amount + appliedBonus
-            : -params.request.amount;
-        const nextBalance = Math.max(0, Math.min(100_000_000, current + delta));
-        const userPatch: Record<string, unknown> = {
-          demoBalance: nextBalance,
-          updatedAt: serverTimestamp(),
-        };
-        if (appliedTurnover > 0) {
-          userPatch.turnoverRequired = Math.max(0, Number(ud.turnoverRequired ?? 0) + appliedTurnover);
+        const userPatch: Record<string, unknown> = {};
+        if (delta.balanceDelta !== 0) {
+          userPatch.demoBalance = Math.max(0, Math.min(100_000_000, current + delta.balanceDelta));
         }
-        if (appliedBonus > 0) {
+        if (delta.appliedTurnover > 0) {
+          userPatch.turnoverRequired = Math.max(0, Number(ud.turnoverRequired ?? 0) + delta.appliedTurnover);
+        }
+        if (delta.appliedBonus > 0) {
           userPatch.hasUsedFirstDepositBonus = true;
         }
-        await updateDoc(userRef, userPatch);
+        if (Object.keys(userPatch).length > 0) {
+          userPatch.updatedAt = serverTimestamp();
+          tx.update(userRef, userPatch);
+        }
       }
 
-      const txId = `tx_adm_${Date.now()}_${Math.floor(Math.random() * 900 + 100)}`;
-      await setDoc(doc(db, 'users', params.request.ownerId, 'transactions', txId), {
-        ownerId: params.request.ownerId,
-        txType: params.request.requestType === 'deposit' ? 'deposit_request' : 'withdraw_request',
-        method: params.request.method.slice(0, 40),
-        amount: params.request.amount + bonusAmount,
-        status: 'completed',
-        note:
-          params.request.requestType === 'deposit'
-            ? `অ্যাডমিন অনুমোদিত ডিপোজিট (${params.request.method})${bonusAmount > 0 ? ` + বোনাস ৳${bonusAmount} (টার্নওভার ৳${turnoverAdded})` : ''}`
-            : `অ্যাডমিন অনুমোদিত উত্তোলন (${params.request.method})`,
-        createdAt: serverTimestamp(),
-      });
-    }
+      if (delta.shouldCreateTx) {
+        const txId = `${delta.txIdPrefix}_${safeReqId}`.slice(0, 120);
+        const txRef = doc(db, 'users', ownerId, 'transactions', txId);
+        let note = '';
+        if (reqType === 'withdraw' && params.decision === 'rejected') {
+          note = `উত্তোলন বাতিল — ব্যালেন্স ফেরত (${method})`;
+        } else if (reqType === 'withdraw' && params.decision === 'approved') {
+          note = `অ্যাডমিন অনুমোদিত উত্তোলন (${method})`;
+        } else if (reqType === 'deposit' && params.decision === 'approved') {
+          note = `অ্যাডমিন অনুমোদিত ডিপোজিট (${method})${delta.appliedBonus > 0 ? ` + বোনাস ৳${delta.appliedBonus} (টার্নওভার ৳${delta.appliedTurnover})` : ''}`;
+        } else {
+          note = `অ্যাডমিন বাতিলকৃত ডিপোজিট (${method})`;
+        }
+
+        tx.set(txRef, {
+          ownerId,
+          txType: delta.txType,
+          method,
+          amount: delta.txAmount,
+          status: delta.txStatus,
+          note: note.slice(0, 160),
+          createdAt: serverTimestamp(),
+        });
+      }
+
+      return {
+        refunded: reqType === 'withdraw' && params.decision === 'rejected',
+        applied: true,
+        amount: delta.txAmount,
+      };
+    });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, reqPath);
   }
@@ -954,6 +1077,13 @@ export async function saveCloudDraw(params: {
 
 /* ────────────────────── Sports Matches & Multipliers CRUD ────────────────────── */
 
+function safeSportType(raw: unknown): SportsType {
+  if (raw === 'cricket' || raw === 'football' || raw === 'basketball' || raw === 'table-tennis' || raw === 'ice-hockey') {
+    return raw;
+  }
+  return 'football';
+}
+
 export async function loadSportsMatches(): Promise<CloudSportsMatch[]> {
   try {
     const q = query(collection(db, 'sportsMatches'), limit(60));
@@ -963,7 +1093,7 @@ export async function loadSportsMatches(): Promise<CloudSportsMatch[]> {
         const data = d.data();
         return {
           id: d.id,
-          sport: (data.sport === 'cricket' ? 'cricket' : 'football') as 'cricket' | 'football',
+          sport: safeSportType(data.sport),
           league: String(data.league ?? ''),
           homeTeam: String(data.homeTeam ?? ''),
           awayTeam: String(data.awayTeam ?? ''),
@@ -991,7 +1121,7 @@ export async function loadSportsMatches(): Promise<CloudSportsMatch[]> {
 }
 
 export async function adminCreateSportsMatch(input: {
-  sport: 'cricket' | 'football';
+  sport: SportsType;
   league: string;
   homeTeam: string;
   awayTeam: string;
@@ -1092,6 +1222,340 @@ export async function adminUpdateSportsMatch(
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
   }
+}
+
+export function subscribeSportsMatches(
+  onUpdate: (rows: CloudSportsMatch[]) => void,
+): Unsubscribe {
+  const q = query(collection(db, 'sportsMatches'), limit(60));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const rows = snap.docs
+        .map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            sport: safeSportType(data.sport),
+            league: String(data.league ?? ''),
+            homeTeam: String(data.homeTeam ?? ''),
+            awayTeam: String(data.awayTeam ?? ''),
+            kickoffText: String(data.kickoffText ?? ''),
+            liveScore: typeof data.liveScore === 'string' && data.liveScore ? data.liveScore : '',
+            note: typeof data.note === 'string' && data.note ? data.note : '',
+            marketsJson: typeof data.marketsJson === 'string' && data.marketsJson ? data.marketsJson : '',
+            homeMultiplier: Math.max(1.01, Math.min(50, Number(data.homeMultiplier ?? 1.8))),
+            drawMultiplier: Math.max(0, Math.min(50, Number(data.drawMultiplier ?? 0))),
+            awayMultiplier: Math.max(1.01, Math.min(50, Number(data.awayMultiplier ?? 1.9))),
+            status: (['open', 'closed', 'settled'].includes(String(data.status))
+              ? String(data.status)
+              : 'open') as CloudSportsMatch['status'],
+            winner: (['', 'home', 'draw', 'away'].includes(String(data.winner ?? ''))
+              ? String(data.winner ?? '')
+              : '') as CloudSportsMatch['winner'],
+            createdAtIso: toIso(data.createdAt),
+            updatedAtIso: toIso(data.updatedAt),
+          };
+        })
+        .sort((a, b) => b.createdAtIso.localeCompare(a.createdAtIso));
+      onUpdate(rows);
+    },
+    () => {
+      // Ignore transient listener errors gracefully
+    },
+  );
+}
+
+/**
+ * Atomically settles a single pending sports-pick bet inside a Firestore transaction.
+ * Uses deterministic transaction ID `tx_sw_${playId}` and checks `status === 'pending'`
+ * inside the transaction so double-payouts are mathematically impossible.
+ */
+export async function settleSingleSportsBetTransaction(params: {
+  uid: string;
+  playId: string;
+  match: CloudSportsMatch;
+}): Promise<{ playId: string; result: SportsSettlementResult; nextBalance: number; nextTotalWon: number } | null> {
+  const safeUid = sanitizeId(params.uid);
+  const safePlayId = sanitizeId(params.playId);
+  const playRef = doc(db, 'users', safeUid, 'playHistory', safePlayId);
+  const userRef = doc(db, 'users', safeUid);
+  const txRef = doc(db, 'users', safeUid, 'transactions', `tx_sw_${safePlayId}`.slice(0, 120));
+
+  try {
+    return await runTransaction(db, async (tx) => {
+      const playSnap = await tx.get(playRef);
+      if (!playSnap.exists()) return null;
+      const playData = playSnap.data();
+      if (playData.status !== 'pending' || playData.gameId !== 'sports-pick') return null;
+
+      const userSnap = await tx.get(userRef);
+      if (!userSnap.exists()) return null;
+      const userData = userSnap.data();
+
+      const res = resolveSportsBetSettlement(
+        {
+          id: safePlayId,
+          gameId: String(playData.gameId ?? ''),
+          selection: String(playData.selection ?? ''),
+          stake: Number(playData.stake ?? 0),
+          status: String(playData.status ?? '') as 'pending' | 'won' | 'lost',
+        },
+        params.match,
+      );
+      if (!res) return null;
+
+      tx.update(playRef, {
+        status: res.status,
+        payout: res.payout,
+        outcome: res.outcome.slice(0, 120),
+      });
+
+      const prevBal = Number(userData.demoBalance ?? 0);
+      const prevWon = Number(userData.totalWon ?? 0);
+      const nextBalance = res.won
+        ? Math.max(0, Math.min(100_000_000, prevBal + res.payout))
+        : prevBal;
+      const nextTotalWon = res.won
+        ? Math.max(0, Math.min(1_000_000_000, prevWon + res.payout))
+        : prevWon;
+
+      if (res.won && res.payout > 0) {
+        tx.update(userRef, {
+          demoBalance: nextBalance,
+          totalWon: nextTotalWon,
+          updatedAt: serverTimestamp(),
+        });
+        tx.set(txRef, {
+          ownerId: safeUid,
+          txType: 'game_win',
+          method: 'BTi Sports',
+          amount: res.payout,
+          status: 'completed',
+          note: `${params.match.homeTeam} vs ${params.match.awayTeam} · ${res.winLabel}`.slice(0, 160),
+          createdAt: serverTimestamp(),
+        });
+      }
+
+      return { playId: safePlayId, result: res, nextBalance, nextTotalWon };
+    });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Atomically settles a pending `trading-pro` playHistory doc (where stake was already deducted
+ * when the user pressed BUY/SELL) and credits `payout` inside a Firestore transaction.
+ */
+export async function settleTradingPlayTransaction(params: {
+  uid: string;
+  playId: string;
+  status: 'won' | 'lost';
+  payout: number;
+  outcome: string;
+  method: string;
+}): Promise<{ nextBalance: number; nextTotalWon: number } | null> {
+  const safeUid = sanitizeId(params.uid);
+  const safePlayId = sanitizeId(params.playId);
+  const safePayout = Math.max(0, Math.round(params.payout));
+  const playRef = doc(db, 'users', safeUid, 'playHistory', safePlayId);
+  const userRef = doc(db, 'users', safeUid);
+  const txRef = doc(db, 'users', safeUid, 'transactions', `tx_tr_${safePlayId}`.slice(0, 120));
+
+  try {
+    return await runTransaction(db, async (tx) => {
+      const playSnap = await tx.get(playRef);
+      if (!playSnap.exists()) return null;
+      const pd = playSnap.data();
+      if (pd.status !== 'pending' || pd.gameId !== 'trading-pro') return null;
+
+      const userSnap = await tx.get(userRef);
+      if (!userSnap.exists()) return null;
+      const ud = userSnap.data();
+
+      tx.update(playRef, {
+        status: params.status,
+        payout: safePayout,
+        outcome: params.outcome.slice(0, 120),
+      });
+
+      const prevBal = Number(ud.demoBalance ?? 0);
+      const prevWon = Number(ud.totalWon ?? 0);
+      const nextBalance =
+        safePayout > 0 ? Math.max(0, Math.min(100_000_000, prevBal + safePayout)) : prevBal;
+      const nextTotalWon =
+        safePayout > 0 ? Math.max(0, Math.min(1_000_000_000, prevWon + safePayout)) : prevWon;
+
+      if (safePayout > 0) {
+        tx.update(userRef, {
+          demoBalance: nextBalance,
+          totalWon: nextTotalWon,
+          updatedAt: serverTimestamp(),
+        });
+        tx.set(txRef, {
+          ownerId: safeUid,
+          txType: 'game_win',
+          method: params.method.slice(0, 40),
+          amount: safePayout,
+          status: 'completed',
+          note: `${params.method}: ${params.outcome}`.slice(0, 160),
+          createdAt: serverTimestamp(),
+        });
+      }
+
+      return { nextBalance, nextTotalWon };
+    });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Admin-only: scans all user playHistory docs for pending bets matching the settled match
+ * and atomically pays out every winning user in Firestore.
+ */
+export async function adminSettleAllUsersForMatch(match: CloudSportsMatch): Promise<{
+  settledCount: number;
+  wonCount: number;
+  totalPaid: number;
+  usersPaid: number;
+}> {
+  let settledCount = 0;
+  let wonCount = 0;
+  let totalPaid = 0;
+  const paidUsers = new Set<string>();
+
+  try {
+    const usersSnap = await getDocs(query(collection(db, 'users'), limit(300)));
+    for (const userDoc of usersSnap.docs) {
+      const uid = userDoc.id;
+      try {
+        const pendingQ = query(
+          collection(db, 'users', uid, 'playHistory'),
+          where('status', '==', 'pending'),
+          limit(60),
+        );
+        const pendingSnap = await getDocs(pendingQ);
+        for (const pDoc of pendingSnap.docs) {
+          const pData = pDoc.data();
+          if (pData.gameId !== 'sports-pick') continue;
+          const preview = resolveSportsBetSettlement(
+            {
+              id: pDoc.id,
+              gameId: 'sports-pick',
+              selection: String(pData.selection ?? ''),
+              stake: Number(pData.stake ?? 0),
+              status: 'pending',
+            },
+            match,
+          );
+          if (!preview) continue;
+          const settled = await settleSingleSportsBetTransaction({
+            uid,
+            playId: pDoc.id,
+            match,
+          });
+          if (settled) {
+            settledCount += 1;
+            if (settled.result.won) {
+              wonCount += 1;
+              totalPaid += settled.result.payout;
+              paidUsers.add(uid);
+            }
+          }
+        }
+      } catch {
+        // Continue settling other users even if one user fails
+      }
+    }
+  } catch {
+    // Return partial summary gracefully
+  }
+
+  return { settledCount, wonCount, totalPaid, usersPaid: paidUsers.size };
+}
+
+/**
+ * Owner auto-settlement: settles any pending sports-pick bets for the signed-in user
+ * whenever a match or custom market has been settled by the Admin Panel.
+ */
+export async function settleUserPendingSportsBets(
+  uid: string,
+  matches: CloudSportsMatch[],
+): Promise<{
+  settledCount: number;
+  wonCount: number;
+  totalPaid: number;
+  settledItems: { playId: string; result: SportsSettlementResult }[];
+  latestBalance?: number;
+  latestTotalWon?: number;
+}> {
+  const settledItems: { playId: string; result: SportsSettlementResult }[] = [];
+  let wonCount = 0;
+  let totalPaid = 0;
+  let latestBalance: number | undefined;
+  let latestTotalWon: number | undefined;
+
+  if (!uid || matches.length === 0) {
+    return { settledCount: 0, wonCount: 0, totalPaid: 0, settledItems };
+  }
+
+  try {
+    const pendingQ = query(
+      collection(db, 'users', uid, 'playHistory'),
+      where('ownerId', '==', uid),
+      limit(60),
+    );
+    const pendingSnap = await getDocs(pendingQ);
+    if (pendingSnap.empty) {
+      return { settledCount: 0, wonCount: 0, totalPaid: 0, settledItems };
+    }
+
+    for (const pDoc of pendingSnap.docs) {
+      const pData = pDoc.data();
+      if (pData.gameId !== 'sports-pick' || pData.status !== 'pending') continue;
+      for (const match of matches) {
+        const preview = resolveSportsBetSettlement(
+          {
+            id: pDoc.id,
+            gameId: 'sports-pick',
+            selection: String(pData.selection ?? ''),
+            stake: Number(pData.stake ?? 0),
+            status: 'pending',
+          },
+          match,
+        );
+        if (!preview) continue;
+        const settled = await settleSingleSportsBetTransaction({
+          uid,
+          playId: pDoc.id,
+          match,
+        });
+        if (settled) {
+          settledItems.push({ playId: settled.playId, result: settled.result });
+          if (settled.result.won) {
+            wonCount += 1;
+            totalPaid += settled.result.payout;
+            latestBalance = settled.nextBalance;
+            latestTotalWon = settled.nextTotalWon;
+          }
+        }
+        break;
+      }
+    }
+  } catch {
+    // Gracefully skip if offline
+  }
+
+  return {
+    settledCount: settledItems.length,
+    wonCount,
+    totalPaid,
+    settledItems,
+    latestBalance,
+    latestTotalWon,
+  };
 }
 
 export async function adminDeleteSportsMatch(matchId: string): Promise<void> {
@@ -1565,6 +2029,9 @@ export interface CloudFfTournament {
   status: 'open' | 'live' | 'completed';
   roomId?: string;
   roomPass?: string;
+  winnerUid?: string;
+  winnerIgn?: string;
+  winnerPrize?: number;
   createdAtIso: string;
 }
 
@@ -1599,6 +2066,9 @@ export async function loadFfTournaments(): Promise<CloudFfTournament[]> {
           status: status as 'open' | 'live' | 'completed',
           roomId: typeof data.roomId === 'string' && data.roomId ? data.roomId : undefined,
           roomPass: typeof data.roomPass === 'string' && data.roomPass ? data.roomPass : undefined,
+          winnerUid: typeof data.winnerUid === 'string' && data.winnerUid ? data.winnerUid : undefined,
+          winnerIgn: typeof data.winnerIgn === 'string' && data.winnerIgn ? data.winnerIgn : undefined,
+          winnerPrize: typeof data.winnerPrize === 'number' ? data.winnerPrize : undefined,
           createdAtIso: toIso(data.createdAt),
         };
       })
@@ -1611,7 +2081,7 @@ export async function loadFfTournaments(): Promise<CloudFfTournament[]> {
 export async function adminSaveFfTournament(t: Omit<CloudFfTournament, 'createdAtIso'>): Promise<void> {
   const ref = doc(db, 'ffTournaments', t.id);
   const snap = await getDoc(ref);
-  const base = {
+  const base: Record<string, unknown> = {
     title: t.title.slice(0, 100),
     mode: t.mode,
     mapName: t.mapName.slice(0, 40),
@@ -1623,12 +2093,52 @@ export async function adminSaveFfTournament(t: Omit<CloudFfTournament, 'createdA
     status: t.status,
     ...(t.roomId ? { roomId: t.roomId.slice(0, 40) } : {}),
     ...(t.roomPass ? { roomPass: t.roomPass.slice(0, 40) } : {}),
+    ...(t.winnerUid ? { winnerUid: t.winnerUid.slice(0, 128) } : {}),
+    ...(t.winnerIgn ? { winnerIgn: t.winnerIgn.slice(0, 60) } : {}),
+    ...(t.winnerPrize !== undefined ? { winnerPrize: Math.max(0, Math.round(t.winnerPrize)) } : {}),
     updatedAt: serverTimestamp(),
   };
   if (snap.exists()) {
     await updateDoc(ref, base);
   } else {
     await setDoc(ref, { ...base, createdAt: serverTimestamp() });
+  }
+}
+
+export async function adminAwardFfWinner(params: {
+  tournament: CloudFfTournament;
+  winnerUid: string;
+  winnerIgn: string;
+  prizeAmount: number;
+}): Promise<void> {
+  const safePrize = Math.max(0, Math.round(params.prizeAmount));
+  await updateDoc(doc(db, 'ffTournaments', params.tournament.id), {
+    status: 'completed',
+    winnerUid: params.winnerUid.slice(0, 128),
+    winnerIgn: params.winnerIgn.slice(0, 60),
+    winnerPrize: safePrize,
+    updatedAt: serverTimestamp(),
+  });
+
+  if (safePrize > 0 && params.winnerUid) {
+    const userRef = doc(db, 'users', params.winnerUid);
+    const uSnap = await getDoc(userRef);
+    if (uSnap.exists()) {
+      const current = Number(uSnap.data().demoBalance ?? 0);
+      await updateDoc(userRef, {
+        demoBalance: Math.max(0, Math.min(100_000_000, current + safePrize)),
+        updatedAt: serverTimestamp(),
+      });
+      await setDoc(doc(db, 'users', params.winnerUid, 'transactions', `tx_ffwin_${Date.now()}`), {
+        ownerId: params.winnerUid,
+        txType: 'reward_claim',
+        method: 'Free Fire Cup',
+        amount: safePrize,
+        status: 'completed',
+        note: `টুর্নামেন্ট বিজয়ী পুরস্কার: ${params.tournament.title} (${params.winnerIgn})`,
+        createdAt: serverTimestamp(),
+      });
+    }
   }
 }
 
@@ -1683,4 +2193,179 @@ export async function loadUserFfRegistrations(uid: string): Promise<CloudFfRegis
     return [];
   }
 }
+
+export async function adminListAllFfRegistrations(): Promise<CloudFfRegistration[]> {
+  try {
+    const snap = await getDocs(query(collection(db, 'ffRegistrations'), limit(150)));
+    return snap.docs
+      .map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          ownerId: String(data.ownerId ?? ''),
+          ownerName: String(data.ownerName ?? ''),
+          tournamentId: String(data.tournamentId ?? ''),
+          ffUid: String(data.ffUid ?? ''),
+          ffIgn: String(data.ffIgn ?? ''),
+          createdAtIso: toIso(data.createdAt),
+        };
+      })
+      .sort((a, b) => b.createdAtIso.localeCompare(a.createdAtIso));
+  } catch {
+    return [];
+  }
+}
+
+/* ────────────────────── User Feedback / Complaints ────────────────────── */
+
+export interface CloudFeedback {
+  id: string;
+  ownerId: string;
+  ownerName: string;
+  category: string;
+  message: string;
+  attachmentName?: string;
+  status: 'pending' | 'reviewed';
+  createdAtIso: string;
+}
+
+export async function submitCloudFeedback(params: {
+  ownerId: string;
+  ownerName: string;
+  category: string;
+  message: string;
+  attachmentName?: string;
+}): Promise<CloudFeedback> {
+  const id = `fb_${Date.now()}_${Math.floor(Math.random() * 900 + 100)}`;
+  const docData: Record<string, unknown> = {
+    ownerId: params.ownerId,
+    ownerName: params.ownerName.slice(0, 80) || 'সদস্য',
+    category: params.category.slice(0, 60),
+    message: params.message.slice(0, 500),
+    status: 'pending',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  if (params.attachmentName) docData.attachmentName = params.attachmentName.slice(0, 160);
+  await setDoc(doc(db, 'feedbacks', id), docData);
+  return {
+    id,
+    ownerId: params.ownerId,
+    ownerName: params.ownerName,
+    category: params.category,
+    message: params.message,
+    attachmentName: params.attachmentName,
+    status: 'pending',
+    createdAtIso: new Date().toISOString(),
+  };
+}
+
+export async function adminListFeedbacks(): Promise<CloudFeedback[]> {
+  try {
+    const snap = await getDocs(query(collection(db, 'feedbacks'), limit(100)));
+    return snap.docs
+      .map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          ownerId: String(data.ownerId ?? ''),
+          ownerName: String(data.ownerName ?? 'সদস্য'),
+          category: String(data.category ?? ''),
+          message: String(data.message ?? ''),
+          attachmentName: typeof data.attachmentName === 'string' ? data.attachmentName : undefined,
+          status: (data.status === 'reviewed' ? 'reviewed' : 'pending') as 'pending' | 'reviewed',
+          createdAtIso: toIso(data.createdAt),
+        };
+      })
+      .sort((a, b) => b.createdAtIso.localeCompare(a.createdAtIso));
+  } catch {
+    return [];
+  }
+}
+
+export async function adminMarkFeedbackReviewed(fbId: string): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'feedbacks', fbId), {
+      status: 'reviewed',
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `feedbacks/${fbId}`);
+  }
+}
+
+export async function adminDeleteFeedback(fbId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'feedbacks', fbId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `feedbacks/${fbId}`);
+  }
+}
+
+/* ────────────────────── Latest Winners Feed ────────────────────── */
+
+export interface CloudLatestWinner {
+  id: string;
+  maskedName: string;
+  gameTitle: string;
+  amount: number;
+  imageUrl?: string;
+  createdAtIso: string;
+}
+
+export async function loadLatestWinners(): Promise<CloudLatestWinner[]> {
+  try {
+    const snap = await getDocs(query(collection(db, 'latestWinners'), limit(40)));
+    return snap.docs
+      .map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          maskedName: String(data.maskedName ?? '****000'),
+          gameTitle: String(data.gameTitle ?? 'Kotipoti Game'),
+          amount: Math.max(0, Number(data.amount ?? 0)),
+          imageUrl: typeof data.imageUrl === 'string' && data.imageUrl ? data.imageUrl : undefined,
+          createdAtIso: toIso(data.createdAt),
+        };
+      })
+      .sort((a, b) => b.createdAtIso.localeCompare(a.createdAtIso));
+  } catch {
+    return [];
+  }
+}
+
+export async function adminSaveLatestWinner(input: {
+  id?: string;
+  maskedName: string;
+  gameTitle: string;
+  amount: number;
+  imageUrl?: string;
+}): Promise<CloudLatestWinner> {
+  const id = sanitizeId(input.id || `win_${Date.now()}_${Math.floor(Math.random() * 900 + 100)}`);
+  const safeData: Record<string, unknown> = {
+    maskedName: input.maskedName.trim().slice(0, 40) || '****000',
+    gameTitle: input.gameTitle.trim().slice(0, 80) || 'Boxing King',
+    amount: Math.max(1, Math.round(Number(input.amount) || 500)),
+    createdAt: serverTimestamp(),
+  };
+  if (input.imageUrl?.trim()) safeData.imageUrl = input.imageUrl.trim().slice(0, 400);
+  await setDoc(doc(db, 'latestWinners', id), safeData);
+  return {
+    id,
+    maskedName: String(safeData.maskedName),
+    gameTitle: String(safeData.gameTitle),
+    amount: Number(safeData.amount),
+    imageUrl: input.imageUrl?.trim() || undefined,
+    createdAtIso: new Date().toISOString(),
+  };
+}
+
+export async function adminDeleteLatestWinner(id: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'latestWinners', id));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `latestWinners/${id}`);
+  }
+}
+
 

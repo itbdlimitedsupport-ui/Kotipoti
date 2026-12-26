@@ -164,8 +164,20 @@ export function GameHistoryList({ gameId }: { gameId: string }) {
               </div>
               <div className="shrink-0 text-right font-mono-num">
                 <p className="text-[10px] text-slate-400">স্টেক {formatBdt(r.stake, false)}</p>
-                <p className={`font-bold ${r.status === 'won' ? 'text-emerald-300' : 'text-rose-300'}`}>
-                  {r.status === 'won' ? `+${formatBdt(r.payout, false)}` : 'জয় হয়নি'}
+                <p
+                  className={`font-bold ${
+                    r.status === 'won'
+                      ? 'text-emerald-300'
+                      : r.status === 'pending'
+                        ? 'text-amber-300'
+                        : 'text-rose-300'
+                  }`}
+                >
+                  {r.status === 'won'
+                    ? `+${formatBdt(r.payout, false)}`
+                    : r.status === 'pending'
+                      ? 'অপেক্ষমাণ'
+                      : 'জয় হয়নি'}
                 </p>
               </div>
             </div>

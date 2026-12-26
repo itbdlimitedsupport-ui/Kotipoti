@@ -53,7 +53,8 @@ export type KotipotiRoute =
   | 'gift-code'
   | 'vip'
   | 'my-rewards'
-  | 'free-fire';
+  | 'free-fire'
+  | 'feedback';
 
 export type InfoModalType = 'favorites' | 'recent' | 'support' | 'faq' | 'download' | null;
 
@@ -102,6 +103,7 @@ function DrawerIcon({ id }: { id: string }) {
       return <Globe className={cls} />;
     case 'support':
     case 'live-chat':
+    case 'feedback':
       return <Headphones className={cls} />;
     case 'faq':
       return <HelpCircle className={cls} />;

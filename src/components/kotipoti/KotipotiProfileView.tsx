@@ -1,7 +1,10 @@
 import { useState } from 'react';
 import {
+  AlertCircle,
   ArrowLeft,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   CreditCard,
   Crown,
@@ -16,6 +19,7 @@ import {
   LogOut,
   Mail,
   MessageSquare,
+  Pencil,
   RefreshCw,
   Shield,
   ShieldCheck,
@@ -24,10 +28,12 @@ import {
   User,
   UserPlus,
   Wallet,
+  Zap,
 } from 'lucide-react';
 import { useKotipoti } from '../../context/KotipotiContext';
 import { KOTIPOTI_ASSETS, WALLET_METHODS } from '../../data/kotipotiData';
 import { computeVipProgress, formatBdt, getTurnoverStatus } from '../../utils/kotipotiFormat';
+import { computeSecurityCenterScore } from '../../utils/winnerFormat';
 
 interface KotipotiProfileViewProps {
   initialSection?: 'center' | 'security';
@@ -38,6 +44,7 @@ interface KotipotiProfileViewProps {
   onOpenGiftCode?: () => void;
   onOpenFreeFire?: () => void;
   onOpenSupport: () => void;
+  onOpenFeedback?: () => void;
   onOpenFaq: () => void;
   onOpenDownload: () => void;
 }
@@ -51,6 +58,7 @@ export function KotipotiProfileView({
   onOpenGiftCode,
   onOpenFreeFire,
   onOpenSupport,
+  onOpenFeedback,
   onOpenFaq,
   onOpenDownload,
 }: KotipotiProfileViewProps) {
@@ -65,22 +73,28 @@ export function KotipotiProfileView({
     signInWithGoogle,
     updateDisplayName,
     updateBoundWallet,
+    updateSecurityMeta,
     refreshBalance,
     logout,
     showToast,
   } = useKotipoti();
 
   const [section, setSection] = useState<'center' | 'security' | 'history' | 'pnl'>(initialSection);
+  const [editRow, setEditRow] = useState<'none' | 'personal' | 'crypto' | 'ewallet' | 'password' | 'txpin'>('none');
   const [editName, setEditName] = useState(profile?.displayName ?? '');
+  const [cryptoInput, setCryptoInput] = useState(profile?.cryptoWallet ?? '');
   const [bindMethod, setBindMethod] = useState(profile?.boundWalletMethod || 'bKash');
   const [bindNumber, setBindNumber] = useState(profile?.boundWalletNumber || '');
+  const [txPinInput, setTxPinInput] = useState('');
 
-  const securityScore =
-    50 +
-    (profile?.displayName ? 10 : 0) +
-    (profile?.email ? 15 : 0) +
-    (profile?.boundWalletNumber ? 15 : 0) +
-    (profile?.phone ? 10 : 0);
+  const secScore = computeSecurityCenterScore({
+    hasDisplayName: Boolean(profile?.displayName),
+    hasPhoneOrEmail: Boolean(profile?.phone || profile?.email),
+    hasCryptoWallet: Boolean(profile?.cryptoWallet),
+    hasEWallet: Boolean(profile?.boundWalletNumber),
+    hasPasswordAuth: profile?.authSource === 'firebase-google' || profile?.authSource === 'firebase-phone',
+    hasTxPin: Boolean(profile?.hasTxPin),
+  });
 
   async function handleCopyUid() {
     if (!profile) return;
@@ -93,132 +107,261 @@ export function KotipotiProfileView({
   }
 
   if (section === 'security') {
+    const ringRadius = 38;
+    const circumference = 2 * Math.PI * ringRadius;
+    const dashOffset = circumference - (secScore.pct / 100) * circumference;
+
+    const secRows: {
+      id: 'personal' | 'crypto' | 'ewallet' | 'password' | 'txpin' | 'logout';
+      label: string;
+      icon: typeof User;
+      done: boolean;
+    }[] = [
+      { id: 'personal', label: 'ব্যক্তিগত তথ্য', icon: User, done: Boolean(profile?.displayName && (profile?.phone || profile?.email)) },
+      { id: 'crypto', label: 'ক্রিপ্টো ওয়ালেট সংযোজন করুন', icon: CreditCard, done: Boolean(profile?.cryptoWallet) },
+      { id: 'ewallet', label: 'ই-ওয়ালেট বাঁধুন', icon: Wallet, done: Boolean(profile?.boundWalletNumber) },
+      { id: 'password', label: 'লগইন পাসওয়ার্ড পরিবর্তন করুন', icon: Lock, done: profile?.authSource === 'firebase-google' || profile?.authSource === 'firebase-phone' },
+      { id: 'txpin', label: 'লেনদেন পাসওয়ার্ড', icon: KeyRound, done: Boolean(profile?.hasTxPin) },
+      { id: 'logout', label: 'লগআউট', icon: LogOut, done: true },
+    ];
+
     return (
-      <div className="space-y-4 pb-6">
-        <div className="kotipoti-glass flex items-center gap-3 rounded-2xl p-3">
+      <div className="-mx-3 -mt-3 -mb-6 min-h-dvh bg-[#F3F4F6] px-3 pb-10 text-slate-900">
+        {/* Red Header */}
+        <header className="sticky top-0 z-20 -mx-3 mb-3 flex items-center justify-between bg-[#C81E1E] px-3 py-3 text-white shadow">
           <button
             type="button"
             onClick={() => setSection('center')}
-            className="inline-flex h-9 items-center gap-1 rounded-xl border border-white/15 bg-white/5 px-3 text-xs font-semibold text-white"
+            className="flex h-8 w-8 items-center justify-center rounded-lg active:bg-white/15"
+            aria-label="Back"
           >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            ফিরে যান
+            <ChevronLeft className="h-6 w-6 text-[#FDE047]" />
           </button>
-          <h1 className="kotipoti-gold-text text-base font-bold">সুরক্ষা কেন্দ্র</h1>
-        </div>
+          <h1 className="text-base font-extrabold">সুরক্ষা কেন্দ্র</h1>
+          <div className="w-8" />
+        </header>
 
-        {/* Security percentage ring card (matching attached screenshot) */}
-        <div className="kotipoti-glass flex items-center gap-4 rounded-2xl p-5">
-          <div className="relative flex h-20 w-20 shrink-0 items-center justify-center rounded-full border-[6px] border-[#22D3EE]/30 bg-black/30">
-            <div
-              className="absolute inset-0 rounded-full border-[6px] border-[#22D3EE]"
-              style={{ clipPath: `inset(0 ${100 - securityScore}% 0 0)` }}
-            />
-            <span className="font-mono-num text-lg font-extrabold text-[#22D3EE]">
-              {securityScore}%
-            </span>
-          </div>
-          <div className="min-w-0 space-y-1">
-            <p className="text-sm font-bold text-white">
-              নিরাপত্তা শতাংশ: {securityScore >= 80 ? 'উচ্চ' : 'মধ্যম'}
-            </p>
-            <p className="text-[11px] text-slate-300">
-              যোগদান: {new Date(profile?.joinedAtIso ?? Date.now()).toLocaleDateString()}
-            </p>
-            <p className="text-[10px] text-slate-400">
-              স্ট্যাটাস: {cloudStatus === 'connected' ? 'Firebase Cloud Synced' : 'Local Account'}
-            </p>
-          </div>
-        </div>
+        <div className="space-y-3">
+          {/* Summary Card with Circular Gradient Ring */}
+          <div className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200/80">
+            <div className="flex items-center gap-4">
+              <div className="relative h-24 w-24 shrink-0">
+                <svg viewBox="0 0 96 96" className="h-full w-full -rotate-90">
+                  <defs>
+                    <linearGradient id="secRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stopColor="#06B6D4" />
+                      <stop offset="100%" stopColor="#7C3AED" />
+                    </linearGradient>
+                  </defs>
+                  <circle cx="48" cy="48" r={ringRadius} stroke="#E5E7EB" strokeWidth="8" fill="none" />
+                  <circle
+                    cx="48"
+                    cy="48"
+                    r={ringRadius}
+                    stroke="url(#secRingGrad)"
+                    strokeWidth="8"
+                    strokeLinecap="round"
+                    fill="none"
+                    strokeDasharray={circumference}
+                    strokeDashoffset={dashOffset}
+                  />
+                </svg>
+                <span className="absolute inset-0 flex items-center justify-center font-mono-num text-xl font-black text-slate-900">
+                  {secScore.pct}%
+                </span>
+              </div>
 
-        {/* Edit Personal Info */}
-        <div className="kotipoti-glass space-y-3 rounded-2xl p-4">
-          <div className="flex items-center gap-2 text-sm font-bold text-white">
-            <User className="h-4 w-4 text-[#22D3EE]" />
-            ব্যক্তিগত তথ্য
-          </div>
-          <div className="flex gap-2">
-            <input
-              type="text"
-              value={editName}
-              onChange={(e) => setEditName(e.target.value)}
-              placeholder="আপনার নাম"
-              className="flex-1 rounded-xl border border-white/15 bg-black/40 px-3 py-2 text-xs text-white outline-none focus:border-[#F59E0B]"
-            />
-            <button
-              type="button"
-              onClick={() => void updateDisplayName(editName)}
-              className="kotipoti-gold-btn rounded-xl px-4 py-2 text-xs font-bold"
-            >
-              সেভ
-            </button>
-          </div>
-        </div>
+              <div className="min-w-0 space-y-1">
+                <div className="flex items-center gap-1.5 text-sm font-extrabold text-slate-800">
+                  <span>নিরাপত্তা শতাংশ:</span>
+                  <span className={secScore.pct >= 85 ? 'text-emerald-600' : secScore.pct >= 55 ? 'text-amber-600' : 'text-rose-600'}>
+                    {secScore.levelBn}
+                  </span>
+                </div>
+                <div className="flex items-center gap-0.5">
+                  {[1, 2, 3, 4, 5].map((i) => (
+                    <Zap
+                      key={i}
+                      className={`h-4 w-4 ${i <= secScore.bolts ? 'fill-amber-400 text-amber-500' : 'text-slate-300'}`}
+                    />
+                  ))}
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  যোগদান: {new Date(profile?.joinedAtIso ?? Date.now()).toLocaleString()}
+                </p>
+                <p className="text-[11px] font-semibold text-slate-600">
+                  স্ট্যাটাস: {cloudStatus === 'connected' ? 'Firebase Cloud Synced' : 'Local Session'}
+                </p>
+              </div>
+            </div>
 
-        {/* Bind E-Wallet (matching screenshot) */}
-        <div className="kotipoti-glass space-y-3 rounded-2xl p-4">
-          <div className="flex items-center justify-between">
-            <span className="inline-flex items-center gap-2 text-sm font-bold text-white">
-              <Wallet className="h-4 w-4 text-[#22D3EE]" />
-              ই-ওয়ালেট বাঁধুন
-            </span>
-            {profile?.boundWalletNumber && (
-              <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+            {secScore.pct < 100 && (
+              <div className="mt-3 rounded-xl bg-rose-50 px-3 py-2 text-center text-[11px] font-bold text-[#C81E1E] border border-rose-200/70">
+                আপনার অ্যাকাউন্ট আরও সুরক্ষিত করতে অসম্পূর্ণ তথ্যগুলো যুক্ত করুন।
+              </div>
             )}
           </div>
-          <div className="grid grid-cols-4 gap-1.5">
-            {WALLET_METHODS.map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => setBindMethod(m.name)}
-                className={`rounded-lg border py-2 text-[11px] font-bold ${
-                  bindMethod === m.name
-                    ? 'border-[#F59E0B] bg-[#251A42] text-[#FDE68A]'
-                    : 'border-white/10 bg-black/30 text-slate-300'
-                }`}
-              >
-                {m.shortLabel}
-              </button>
-            ))}
-          </div>
-          <div className="flex gap-2">
-            <input
-              type="tel"
-              value={bindNumber}
-              onChange={(e) => setBindNumber(e.target.value)}
-              placeholder="01XXXXXXXXX"
-              className="flex-1 rounded-xl border border-white/15 bg-black/40 px-3 py-2 text-xs text-white outline-none focus:border-[#F59E0B]"
-            />
-            <button
-              type="button"
-              onClick={() => void updateBoundWallet(bindMethod, bindNumber)}
-              className="kotipoti-gold-btn rounded-xl px-4 py-2 text-xs font-bold"
-            >
-              যুক্ত করুন
-            </button>
-          </div>
-        </div>
 
-        {/* Account Security rows */}
-        <div className="kotipoti-glass divide-y divide-white/10 rounded-2xl px-4">
-          <div className="flex items-center justify-between py-3 text-xs">
-            <span className="inline-flex items-center gap-2 text-slate-200">
-              <Lock className="h-4 w-4 text-purple-300" /> লগইন নিরাপত্তা
-            </span>
-            <span className="text-emerald-300">
-              {profile?.authSource === 'firebase-google'
-                ? 'Google OAuth'
-                : profile?.authSource === 'firebase-phone'
-                  ? 'Firebase Cloud'
-                  : 'Local'}
-            </span>
-          </div>
-          <div className="flex items-center justify-between py-3 text-xs">
-            <span className="inline-flex items-center gap-2 text-slate-200">
-              <KeyRound className="h-4 w-4 text-amber-300" /> লেনদেন যাচাই
-            </span>
-            <span className="text-[#22D3EE]">অ্যাডমিন অনুমোদিত</span>
+          {/* Stacked White Setting Rows */}
+          <div className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+            {secRows.map((row) => {
+              const Icon = row.icon;
+              const isOpen = editRow === row.id;
+              return (
+                <div key={row.id}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (row.id === 'logout') {
+                        void logout();
+                        return;
+                      }
+                      setEditRow(isOpen ? 'none' : row.id);
+                    }}
+                    className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left active:bg-slate-50"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-cyan-500/15 to-purple-500/15 text-purple-700">
+                        <Icon className="h-5 w-5" />
+                      </span>
+                      <span className="truncate text-sm font-bold text-slate-800">{row.label}</span>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-2">
+                      {row.id !== 'logout' && (
+                        row.done ? (
+                          <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+                        ) : (
+                          <AlertCircle className="h-4 w-4 text-[#DC2626]" />
+                        )
+                      )}
+                      {row.id !== 'logout' && <Pencil className="h-3.5 w-3.5 text-slate-400" />}
+                      <ChevronRight className="h-4 w-4 text-slate-400" />
+                    </div>
+                  </button>
+
+                  {/* Inline Editors */}
+                  {isOpen && row.id === 'personal' && (
+                    <div className="flex gap-2 border-t border-slate-100 bg-slate-50 p-3">
+                      <input
+                        type="text"
+                        value={editName}
+                        onChange={(e) => setEditName(e.target.value)}
+                        placeholder="আপনার নাম"
+                        className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-purple-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void updateDisplayName(editName);
+                          setEditRow('none');
+                        }}
+                        className="rounded-xl bg-[#C81E1E] px-4 py-2 text-xs font-bold text-white"
+                      >
+                        সেভ
+                      </button>
+                    </div>
+                  )}
+
+                  {isOpen && row.id === 'crypto' && (
+                    <div className="flex gap-2 border-t border-slate-100 bg-slate-50 p-3">
+                      <input
+                        type="text"
+                        value={cryptoInput}
+                        onChange={(e) => setCryptoInput(e.target.value)}
+                        placeholder="USDT (TRC20) অ্যাড্রেস"
+                        className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-purple-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!cryptoInput.trim()) return;
+                          void updateSecurityMeta({ cryptoWallet: cryptoInput.trim() });
+                          setEditRow('none');
+                        }}
+                        className="rounded-xl bg-[#C81E1E] px-4 py-2 text-xs font-bold text-white"
+                      >
+                        যুক্ত করুন
+                      </button>
+                    </div>
+                  )}
+
+                  {isOpen && row.id === 'ewallet' && (
+                    <div className="space-y-2 border-t border-slate-100 bg-slate-50 p-3">
+                      <div className="grid grid-cols-4 gap-1.5">
+                        {WALLET_METHODS.map((m) => (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() => setBindMethod(m.name)}
+                            className={`rounded-lg border py-1.5 text-[11px] font-bold ${
+                              bindMethod === m.name
+                                ? 'border-[#C81E1E] bg-[#C81E1E] text-white'
+                                : 'border-slate-300 bg-white text-slate-700'
+                            }`}
+                          >
+                            {m.shortLabel}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="flex gap-2">
+                        <input
+                          type="tel"
+                          value={bindNumber}
+                          onChange={(e) => setBindNumber(e.target.value)}
+                          placeholder="01XXXXXXXXX"
+                          className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-purple-500"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void updateBoundWallet(bindMethod, bindNumber);
+                            setEditRow('none');
+                          }}
+                          className="rounded-xl bg-[#C81E1E] px-4 py-2 text-xs font-bold text-white"
+                        >
+                          যুক্ত করুন
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {isOpen && row.id === 'password' && (
+                    <div className="border-t border-slate-100 bg-slate-50 p-3 text-xs text-slate-600">
+                      নিরাপত্তার জন্য আমরা কোনো পাসওয়ার্ড ডেটাবেসে সংরক্ষণ করি না। Google বা Firebase Auth-এর মাধ্যমে আপনার অ্যাকাউন্ট সুরক্ষিত রয়েছে।
+                    </div>
+                  )}
+
+                  {isOpen && row.id === 'txpin' && (
+                    <div className="flex gap-2 border-t border-slate-100 bg-slate-50 p-3">
+                      <input
+                        type="password"
+                        maxLength={6}
+                        value={txPinInput}
+                        onChange={(e) => setTxPinInput(e.target.value.replace(/\D/g, ''))}
+                        placeholder="৪–৬ সংখ্যার পিন"
+                        className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-purple-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (txPinInput.length < 4) {
+                            showToast('কমপক্ষে ৪ সংখ্যার পিন দিন।');
+                            return;
+                          }
+                          void updateSecurityMeta({ hasTxPin: true });
+                          setTxPinInput('');
+                          setEditRow('none');
+                        }}
+                        className="rounded-xl bg-[#C81E1E] px-4 py-2 text-xs font-bold text-white"
+                      >
+                        সেট করুন
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
       </div>
@@ -250,10 +393,24 @@ export function KotipotiProfileView({
                   <p className="truncate text-[10px] text-slate-400">{p.outcome}</p>
                 </div>
                 <div className="text-right shrink-0">
-                  <p className={`font-mono-num font-bold ${p.payout > 0 ? 'text-emerald-300' : 'text-rose-300'}`}>
-                    {p.payout > 0 ? `+${formatBdt(p.payout, false)}` : `-${formatBdt(p.stake, false)}`}
+                  <p
+                    className={`font-mono-num font-bold ${
+                      p.status === 'won' || p.payout > 0
+                        ? 'text-emerald-300'
+                        : p.status === 'pending'
+                          ? 'text-amber-300'
+                          : 'text-rose-300'
+                    }`}
+                  >
+                    {p.status === 'won' || p.payout > 0
+                      ? `+${formatBdt(p.payout, false)}`
+                      : p.status === 'pending'
+                        ? 'অপেক্ষমাণ'
+                        : `-${formatBdt(p.stake, false)}`}
                   </p>
-                  <p className="text-[9px] uppercase text-slate-400">{p.status}</p>
+                  <p className="text-[9px] uppercase text-slate-400">
+                    {p.status === 'won' ? 'জয়ী' : p.status === 'pending' ? 'অপেক্ষমাণ' : 'পরাজিত'}
+                  </p>
                 </div>
               </div>
             ))
@@ -318,7 +475,7 @@ export function KotipotiProfileView({
     { id: 'sec', label: 'সুরক্ষা কেন্দ্র', icon: Shield, onClick: () => setSection('security') },
     { id: 'invite', label: 'বন্ধুদের আমন্ত্রণ', icon: UserPlus, onClick: onNavigateRewards },
     { id: 'mail', label: 'মেইল', icon: Mail, onClick: () => showToast(`মোট ${walletRequests.length}টি আপডেট ও ${transactions.length}টি লেনদেন`) },
-    { id: 'fb', label: 'পরামর্শ', icon: MessageSquare, onClick: onOpenSupport },
+    { id: 'fb', label: 'পরামর্শ', icon: MessageSquare, onClick: () => (onOpenFeedback ? onOpenFeedback() : onOpenSupport()) },
     { id: 'dl', label: 'অ্যাপ ডাউনলোড', icon: Download, onClick: onOpenDownload },
     { id: 'cs', label: 'কাস্টমার সার্ভিস', icon: Headphones, onClick: onOpenSupport },
     { id: 'faq', label: 'সাহায্য কেন্দ্র', icon: HelpCircle, onClick: onOpenFaq },

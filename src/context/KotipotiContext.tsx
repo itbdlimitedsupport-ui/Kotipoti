@@ -21,21 +21,29 @@ import {
 import { auth, googleProvider, testFirestoreConnection } from '../firebase/config';
 import {
   adminAdjustUserBalance,
+  adminAwardFfWinner,
   adminCreateSportsMatch,
   adminDeleteBanner as cloudAdminDeleteBanner,
+  adminDeleteFeedback as cloudAdminDeleteFeedback,
   adminDeleteFfTournament as cloudAdminDeleteFfTournament,
   adminDeleteGiftCode as cloudAdminDeleteGiftCode,
+  adminDeleteLatestWinner as cloudAdminDeleteLatestWinner,
   adminDeleteSportsMatch,
+  adminListAllFfRegistrations,
   adminListAllUsers,
   adminListAllWalletRequests,
+  adminListFeedbacks,
   adminListGiftCodes,
   adminListReferralClaims,
+  adminMarkFeedbackReviewed as cloudAdminMarkFeedbackReviewed,
   adminResetUserTurnover as cloudAdminResetUserTurnover,
   adminReviewReferralClaim,
   adminReviewWalletRequest,
   adminSaveBanner as cloudAdminSaveBanner,
   adminSaveFfTournament as cloudAdminSaveFfTournament,
   adminSaveGiftCode as cloudAdminSaveGiftCode,
+  adminSaveLatestWinner as cloudAdminSaveLatestWinner,
+  adminSettleAllUsersForMatch,
   adminUpdateSportsMatch,
   claimCloudMonthlyReward,
   claimCloudVipReward,
@@ -44,6 +52,7 @@ import {
   loadAppSettings,
   loadBanners,
   loadFfTournaments,
+  loadLatestWinners,
   loadOrCreateUserProfile,
   loadSportsMatches,
   loadUserFfRegistrations,
@@ -53,15 +62,21 @@ import {
   redeemCloudGiftCode,
   registerFfTournament,
   saveAppSettings,
+  settleTradingPlayTransaction,
+  settleUserPendingSportsBets,
+  submitCloudFeedback,
+  subscribeSportsMatches,
   toggleCloudFavorite,
   updatePrivateInfo,
   updateProfilePreferences,
   type CloudAppSettings,
   type CloudBanner,
   type CloudClaimedReward,
+  type CloudFeedback,
   type CloudFfRegistration,
   type CloudFfTournament,
   type CloudGiftCode,
+  type CloudLatestWinner,
   type CloudPlayHistoryItem,
   type CloudReferralClaim,
   type CloudSportsMatch,
@@ -69,6 +84,7 @@ import {
   type CloudUserProfile,
   type CloudWalletRequest,
   type LanguageCode,
+  type SportsType,
   type UserTier,
 } from '../firebase/kotipotiSync';
 import {
@@ -85,6 +101,16 @@ import {
   VIP_TIERS,
 } from '../utils/kotipotiFormat';
 import type { RewardDayState } from '../utils/sportsAdminMarkets';
+import {
+  hashTxPin,
+  MAX_BOUND_WALLETS,
+  parseBoundWallets,
+  serializeBoundWallets,
+  type BoundWalletItem,
+  type ReferralMilestone,
+} from '../utils/referralAndWallet';
+import { resolveSportsBetSettlement } from '../utils/sportsSettlement';
+import { computeWalletRequestSubmitDelta } from '../utils/walletLedger';
 
 export type AppStage = 'splash' | 'auth' | 'app';
 
@@ -95,6 +121,10 @@ export interface KotipotiProfile {
   email?: string;
   boundWalletMethod?: string;
   boundWalletNumber?: string;
+  boundWallets?: BoundWalletItem[];
+  cryptoWallet?: string;
+  hasTxPin?: boolean;
+  txPinHash?: string;
   referralCode: string;
   tier: UserTier;
   demoBalance: number;
@@ -148,6 +178,11 @@ interface KotipotiContextValue {
   setLanguage: (lang: LanguageCode) => Promise<void>;
   updateDisplayName: (name: string) => Promise<void>;
   updateBoundWallet: (method: string, number: string) => Promise<void>;
+  addBoundWallet: (method: string, number: string) => Promise<{ ok: boolean; message: string }>;
+  removeBoundWallet: (walletId: string) => Promise<void>;
+  updateSecurityMeta: (patch: { cryptoWallet?: string; hasTxPin?: boolean }) => Promise<void>;
+  setTransactionPin: (pin: string) => Promise<{ ok: boolean; message: string }>;
+  verifyTransactionPin: (pin: string) => Promise<boolean>;
   submitDepositRequest: (params: {
     method: string;
     amount: number;
@@ -156,6 +191,7 @@ interface KotipotiContextValue {
   }) => Promise<{ ok: boolean; message: string }>;
   submitWithdrawRequest: (params: { method: string; amount: number; accountNumber: string }) => Promise<{ ok: boolean; message: string }>;
   placeVirtualPlay: (params: {
+    playId?: string;
     gameId: string;
     gameTitle: string;
     selection: string;
@@ -163,7 +199,14 @@ interface KotipotiContextValue {
     stake: number;
     payout: number;
     status: 'won' | 'lost' | 'pending';
-  }) => Promise<{ ok: boolean; message?: string; nextBalance?: number }>;
+  }) => Promise<{ ok: boolean; message?: string; nextBalance?: number; playId?: string }>;
+  settleTradingPlay: (params: {
+    playId: string;
+    method: string;
+    status: 'won' | 'lost';
+    payout: number;
+    outcome: string;
+  }) => Promise<{ ok: boolean; nextBalance?: number }>;
   refreshBalance: () => Promise<void>;
   // Admin methods
   adminUsers: AdminUserRow[];
@@ -181,7 +224,7 @@ interface KotipotiContextValue {
   adminAdjustBalance: (uid: string, nextBalance: number, note: string) => Promise<void>;
   adminResetUserTurnover: (uid: string) => Promise<void>;
   adminCreateMatch: (input: {
-    sport: 'cricket' | 'football';
+    sport: SportsType;
     league: string;
     homeTeam: string;
     awayTeam: string;
@@ -217,13 +260,22 @@ interface KotipotiContextValue {
   giftCodes: CloudGiftCode[];
   ffTournaments: CloudFfTournament[];
   ffRegistrations: CloudFfRegistration[];
+  adminFfRegistrations: CloudFfRegistration[];
+  feedbacks: CloudFeedback[];
+  latestWinners: CloudLatestWinner[];
   claimGiftCode: (code: string) => Promise<{ ok: boolean; amount?: number; message: string }>;
   claimVipLevelReward: (level: number) => Promise<{ ok: boolean; message: string }>;
   claimMonthlyRewardDay: (dayState: RewardDayState) => Promise<{ ok: boolean; message: string }>;
+  claimReferralMilestone: (milestone: ReferralMilestone) => Promise<{ ok: boolean; message: string }>;
   registerFreeFire: (params: {
     tournament: CloudFfTournament;
     ffUid: string;
     ffIgn: string;
+  }) => Promise<{ ok: boolean; message: string }>;
+  submitFeedback: (params: {
+    category: string;
+    message: string;
+    attachmentName?: string;
   }) => Promise<{ ok: boolean; message: string }>;
   adminSaveGiftCode: (params: {
     code: string;
@@ -235,6 +287,22 @@ interface KotipotiContextValue {
   adminDeleteGiftCode: (codeId: string) => Promise<void>;
   adminSaveTournament: (t: Omit<CloudFfTournament, 'createdAtIso'>) => Promise<void>;
   adminDeleteTournament: (tourId: string) => Promise<void>;
+  adminAwardTournamentWinner: (params: {
+    tournament: CloudFfTournament;
+    winnerUid: string;
+    winnerIgn: string;
+    prizeAmount: number;
+  }) => Promise<void>;
+  adminMarkFeedbackReviewed: (fbId: string) => Promise<void>;
+  adminDeleteFeedback: (fbId: string) => Promise<void>;
+  adminSaveWinner: (input: {
+    id?: string;
+    maskedName: string;
+    gameTitle: string;
+    amount: number;
+    imageUrl?: string;
+  }) => Promise<void>;
+  adminDeleteWinner: (id: string) => Promise<void>;
 }
 
 const SPLASH_SESSION_KEY = 'kp_splash_done';
@@ -378,6 +446,9 @@ export function KotipotiProvider({ children }: { children: ReactNode }) {
   const [giftCodes, setGiftCodes] = useState<CloudGiftCode[]>([]);
   const [ffTournaments, setFfTournaments] = useState<CloudFfTournament[]>(DEFAULT_FF_TOURNAMENTS);
   const [ffRegistrations, setFfRegistrations] = useState<CloudFfRegistration[]>([]);
+  const [adminFfRegistrations, setAdminFfRegistrations] = useState<CloudFfRegistration[]>([]);
+  const [feedbacks, setFeedbacks] = useState<CloudFeedback[]>([]);
+  const [latestWinners, setLatestWinners] = useState<CloudLatestWinner[]>([]);
   const [adminLoading, setAdminLoading] = useState(false);
 
   const pendingPhoneMetaRef = useRef<{ displayName: string; phone: string } | null>(null);
@@ -423,11 +494,14 @@ export function KotipotiProvider({ children }: { children: ReactNode }) {
     void loadBanners().then((rows) => {
       if (rows.length > 0) setBanners(rows);
     });
-    void loadSportsMatches().then((rows) => {
-      if (rows.length > 0) setSportsMatches(rows);
+    const unsubMatches = subscribeSportsMatches((rows) => {
+      setSportsMatches(rows);
     });
     void loadFfTournaments().then((rows) => {
       if (rows.length > 0) setFfTournaments(rows);
+    });
+    void loadLatestWinners().then((rows) => {
+      setLatestWinners(rows);
     });
 
     const unsub = onAuthStateChanged(auth, async (user) => {
@@ -466,6 +540,14 @@ export function KotipotiProvider({ children }: { children: ReactNode }) {
             phone: pending?.phone || privateInfo.phone || undefined,
             boundWalletMethod: privateInfo.boundWalletMethod || undefined,
             boundWalletNumber: privateInfo.boundWalletNumber || undefined,
+            boundWallets: parseBoundWallets(
+              privateInfo.boundWalletsJson,
+              privateInfo.boundWalletMethod,
+              privateInfo.boundWalletNumber,
+            ),
+            cryptoWallet: privateInfo.cryptoWallet || undefined,
+            hasTxPin: Boolean(privateInfo.hasTxPin || privateInfo.txPinHash),
+            txPinHash: privateInfo.txPinHash || undefined,
             referralCode: cp.referralCode,
             tier: cp.tier,
             demoBalance: Number(cp.demoBalance ?? 0),
@@ -498,8 +580,77 @@ export function KotipotiProvider({ children }: { children: ReactNode }) {
         }
       }
     });
-    return () => unsub();
+    return () => {
+      unsub();
+      unsubMatches();
+    };
   }, [showToast]);
+
+  // Auto-settle any pending sports-pick bets for the signed-in user whenever matches settle live
+  const settlingSportsRef = useRef(false);
+  useEffect(() => {
+    if (!firebaseUser || profile?.authSource === 'local-account') return;
+    if (sportsMatches.length === 0) return;
+    const hasSettleableBet = playHistory.some(
+      (p) =>
+        p.gameId === 'sports-pick' &&
+        p.status === 'pending' &&
+        sportsMatches.some((m) => resolveSportsBetSettlement(p, m) !== null),
+    );
+    if (!hasSettleableBet || settlingSportsRef.current) return;
+
+    settlingSportsRef.current = true;
+    void settleUserPendingSportsBets(firebaseUser.uid, sportsMatches)
+      .then((res) => {
+        if (res.settledCount > 0) {
+          const map = new Map(res.settledItems.map((it) => [it.playId, it.result]));
+          setPlayHistory((prev) =>
+            prev.map((p) => {
+              const hit = map.get(p.id);
+              if (!hit) return p;
+              return { ...p, status: hit.status, payout: hit.payout, outcome: hit.outcome };
+            }),
+          );
+          if (res.totalPaid > 0) {
+            setProfile((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    demoBalance:
+                      res.latestBalance !== undefined
+                        ? res.latestBalance
+                        : prev.demoBalance + res.totalPaid,
+                    totalWon:
+                      res.latestTotalWon !== undefined
+                        ? res.latestTotalWon
+                        : prev.totalWon + res.totalPaid,
+                  }
+                : prev,
+            );
+            const nowIso = new Date().toISOString();
+            setTransactions((prev) => [
+              ...res.settledItems
+                .filter((it) => it.result.won && it.result.payout > 0)
+                .map((it) => ({
+                  id: `tx_sw_${it.playId}`,
+                  ownerId: firebaseUser.uid,
+                  txType: 'game_win' as const,
+                  method: 'BTi Sports',
+                  amount: it.result.payout,
+                  status: 'completed' as const,
+                  note: it.result.outcome,
+                  createdAtIso: nowIso,
+                })),
+              ...prev,
+            ]);
+            showToast(`অভিনন্দন! স্পোর্টস বিজয় +৳${res.totalPaid} আপনার ওয়ালেটে যোগ হয়েছে!`);
+          }
+        }
+      })
+      .finally(() => {
+        settlingSportsRef.current = false;
+      });
+  }, [firebaseUser, playHistory, profile?.authSource, showToast, sportsMatches]);
 
   const signInWithGoogle = useCallback(
     async (forAdmin = false) => {
@@ -635,6 +786,14 @@ export function KotipotiProvider({ children }: { children: ReactNode }) {
             phone: mode === 'register' ? phone : privateInfo.phone || phone,
             boundWalletMethod: privateInfo.boundWalletMethod || undefined,
             boundWalletNumber: privateInfo.boundWalletNumber || undefined,
+            boundWallets: parseBoundWallets(
+              privateInfo.boundWalletsJson,
+              privateInfo.boundWalletMethod,
+              privateInfo.boundWalletNumber,
+            ),
+            cryptoWallet: privateInfo.cryptoWallet || undefined,
+            hasTxPin: Boolean(privateInfo.hasTxPin || privateInfo.txPinHash),
+            txPinHash: privateInfo.txPinHash || undefined,
             referralCode: cp.referralCode,
             tier: cp.tier,
             demoBalance: Number(cp.demoBalance ?? 0),
@@ -785,20 +944,193 @@ export function KotipotiProvider({ children }: { children: ReactNode }) {
   const updateBoundWallet = useCallback(
     async (method: string, number: string) => {
       const cleanNum = number.trim().slice(0, 32);
+      if (!profile) return;
+      const existing = parseBoundWallets(
+        profile.boundWallets ? serializeBoundWallets(profile.boundWallets) : undefined,
+        profile.boundWalletMethod,
+        profile.boundWalletNumber,
+      );
+      const existsAlready = existing.some(
+        (w) => w.number === cleanNum && w.method.toLowerCase() === method.toLowerCase(),
+      );
+      const nextList: BoundWalletItem[] = existsAlready
+        ? existing
+        : [
+            {
+              id: `w_${Date.now()}`,
+              method,
+              number: cleanNum,
+              addedAtIso: new Date().toISOString(),
+            },
+            ...existing,
+          ].slice(0, MAX_BOUND_WALLETS);
+      const json = serializeBoundWallets(nextList);
+
       setProfile((prev) =>
-        prev ? { ...prev, boundWalletMethod: method, boundWalletNumber: cleanNum } : prev,
+        prev
+          ? {
+              ...prev,
+              boundWalletMethod: method,
+              boundWalletNumber: cleanNum,
+              boundWallets: nextList,
+            }
+          : prev,
       );
       showToast('ই-ওয়ালেট সফলভাবে সংযুক্ত হয়েছে');
-      if (firebaseUser && profile && profile.authSource !== 'local-account') {
+      if (firebaseUser && profile.authSource !== 'local-account') {
         try {
           await updatePrivateInfo(firebaseUser.uid, {
             boundWalletMethod: method,
             boundWalletNumber: cleanNum,
+            boundWalletsJson: json,
           });
         } catch {
           // ignore
         }
       }
+    },
+    [firebaseUser, profile, showToast],
+  );
+
+  const addBoundWallet = useCallback(
+    async (method: string, number: string): Promise<{ ok: boolean; message: string }> => {
+      if (!profile) return { ok: false, message: 'প্রথমে লগইন করুন।' };
+      const cleanNum = number.trim().slice(0, 32);
+      if (cleanNum.length < 8) {
+        return { ok: false, message: 'সঠিক মোবাইল ওয়ালেট নম্বর দিন (কমপক্ষে ৮ সংখ্যা)।' };
+      }
+      const existing = profile.boundWallets ?? parseBoundWallets(undefined, profile.boundWalletMethod, profile.boundWalletNumber);
+      if (existing.length >= MAX_BOUND_WALLETS) {
+        return { ok: false, message: `সর্বোচ্চ ${MAX_BOUND_WALLETS}টি ই-ওয়ালেট যুক্ত করা যায়।` };
+      }
+      if (existing.some((w) => w.number === cleanNum && w.method.toLowerCase() === method.toLowerCase())) {
+        return { ok: false, message: 'এই ই-ওয়ালেট নম্বরটি আগেই যুক্ত করা হয়েছে।' };
+      }
+      const newItem: BoundWalletItem = {
+        id: `w_${Date.now()}`,
+        method: method.trim().slice(0, 40),
+        number: cleanNum,
+        addedAtIso: new Date().toISOString(),
+      };
+      const nextList = [newItem, ...existing].slice(0, MAX_BOUND_WALLETS);
+      const json = serializeBoundWallets(nextList);
+
+      setProfile((prev) =>
+        prev
+          ? {
+              ...prev,
+              boundWalletMethod: newItem.method,
+              boundWalletNumber: newItem.number,
+              boundWallets: nextList,
+            }
+          : prev,
+      );
+      if (firebaseUser && profile.authSource !== 'local-account') {
+        try {
+          await updatePrivateInfo(firebaseUser.uid, {
+            boundWalletMethod: newItem.method,
+            boundWalletNumber: newItem.number,
+            boundWalletsJson: json,
+          });
+        } catch {
+          // keep local state
+        }
+      }
+      const msg = `${newItem.method} ই-ওয়ালেট যুক্ত হয়েছে!`;
+      showToast(msg);
+      return { ok: true, message: msg };
+    },
+    [firebaseUser, profile, showToast],
+  );
+
+  const removeBoundWallet = useCallback(
+    async (walletId: string) => {
+      if (!profile) return;
+      const existing = profile.boundWallets ?? [];
+      const nextList = existing.filter((w) => w.id !== walletId);
+      const primary = nextList[0];
+      const json = serializeBoundWallets(nextList);
+
+      setProfile((prev) =>
+        prev
+          ? {
+              ...prev,
+              boundWalletMethod: primary?.method ?? undefined,
+              boundWalletNumber: primary?.number ?? undefined,
+              boundWallets: nextList,
+            }
+          : prev,
+      );
+      if (firebaseUser && profile.authSource !== 'local-account') {
+        try {
+          await updatePrivateInfo(firebaseUser.uid, {
+            boundWalletMethod: primary?.method ?? '',
+            boundWalletNumber: primary?.number ?? '',
+            boundWalletsJson: json,
+          });
+        } catch {
+          // ignore
+        }
+      }
+      showToast('ই-ওয়ালেট সরানো হয়েছে।');
+    },
+    [firebaseUser, profile, showToast],
+  );
+
+  const setTransactionPin = useCallback(
+    async (pin: string): Promise<{ ok: boolean; message: string }> => {
+      if (!profile) return { ok: false, message: 'প্রথমে লগইন করুন।' };
+      const clean = pin.trim();
+      if (!/^\d{4,6}$/.test(clean)) {
+        return { ok: false, message: 'লেনদেন পাসওয়ার্ড অবশ্যই ৪ থেকে ৬ সংখ্যার হতে হবে।' };
+      }
+      const digest = await hashTxPin(clean, profile.uid);
+      setProfile((prev) => (prev ? { ...prev, hasTxPin: true, txPinHash: digest } : prev));
+      if (firebaseUser && profile.authSource !== 'local-account') {
+        try {
+          await updatePrivateInfo(firebaseUser.uid, {
+            hasTxPin: true,
+            txPinHash: digest,
+          });
+        } catch {
+          // keep local state
+        }
+      }
+      const msg = 'লেনদেন পাসওয়ার্ড সেট হয়েছে!';
+      showToast(msg);
+      return { ok: true, message: msg };
+    },
+    [firebaseUser, profile, showToast],
+  );
+
+  const verifyTransactionPin = useCallback(
+    async (pin: string): Promise<boolean> => {
+      if (!profile || !profile.txPinHash) return false;
+      const digest = await hashTxPin(pin, profile.uid);
+      return digest === profile.txPinHash;
+    },
+    [profile],
+  );
+
+  const updateSecurityMeta = useCallback(
+    async (patch: { cryptoWallet?: string; hasTxPin?: boolean }) => {
+      setProfile((prev) =>
+        prev
+          ? {
+              ...prev,
+              ...(patch.cryptoWallet !== undefined ? { cryptoWallet: patch.cryptoWallet.trim() } : {}),
+              ...(patch.hasTxPin !== undefined ? { hasTxPin: patch.hasTxPin } : {}),
+            }
+          : prev,
+      );
+      if (firebaseUser && profile && profile.authSource !== 'local-account') {
+        try {
+          await updatePrivateInfo(firebaseUser.uid, patch);
+        } catch {
+          // ignore
+        }
+      }
+      showToast('নিরাপত্তা তথ্য আপডেট হয়েছে!');
     },
     [firebaseUser, profile, showToast],
   );
@@ -906,7 +1238,12 @@ export function KotipotiProvider({ children }: { children: ReactNode }) {
       if (amount < appSettings.minWithdraw) {
         return { ok: false, message: `সর্বনিম্ন উত্তোলন পরিমাণ ৳ ${appSettings.minWithdraw}` };
       }
-      if (amount > profile.demoBalance) {
+      const submitCheck = computeWalletRequestSubmitDelta({
+        requestType: 'withdraw',
+        amount,
+        currentBalance: profile.demoBalance,
+      });
+      if (!submitCheck.ok) {
         return { ok: false, message: 'পর্যাপ্ত ব্যালেন্স নেই!' };
       }
       if (!accountNumber.trim() || accountNumber.trim().length < 8) {
@@ -914,18 +1251,7 @@ export function KotipotiProvider({ children }: { children: ReactNode }) {
       }
 
       const now = new Date().toISOString();
-      const localReq: CloudWalletRequest = {
-        id: `req_w_${Date.now()}`,
-        ownerId: profile.uid,
-        ownerName: profile.displayName,
-        requestType: 'withdraw',
-        method,
-        accountNumber: accountNumber.trim(),
-        amount,
-        status: 'pending',
-        createdAtIso: now,
-        updatedAtIso: now,
-      };
+      const trimmedNumber = accountNumber.trim();
       const localTx: CloudTransaction = {
         id: `tx_w_${Date.now()}`,
         ownerId: profile.uid,
@@ -933,12 +1259,9 @@ export function KotipotiProvider({ children }: { children: ReactNode }) {
         method,
         amount,
         status: 'pending',
-        note: `উত্তোলন রিকোয়েস্ট (${accountNumber.trim()})`,
+        note: `উত্তোলন রিকোয়েস্ট (${trimmedNumber}) — ব্যালেন্স কেটে রাখা হয়েছে`,
         createdAtIso: now,
       };
-
-      setWalletRequests((prev) => [localReq, ...prev]);
-      setTransactions((prev) => [localTx, ...prev]);
 
       if (firebaseUser && profile.authSource !== 'local-account') {
         try {
@@ -947,16 +1270,40 @@ export function KotipotiProvider({ children }: { children: ReactNode }) {
             ownerName: profile.displayName,
             requestType: 'withdraw',
             method,
-            accountNumber: accountNumber.trim(),
+            accountNumber: trimmedNumber,
             amount,
           });
-          setWalletRequests((prev) => [saved, ...prev.filter((r) => r.id !== localReq.id)]);
-        } catch {
-          // keep local copy
+          const authoritativeBalance = saved.nextBalance ?? submitCheck.nextBalance;
+          setProfile((prev) => (prev ? { ...prev, demoBalance: authoritativeBalance } : prev));
+          setWalletRequests((prev) => [saved, ...prev]);
+          setTransactions((prev) => [localTx, ...prev]);
+          showToast('উত্তোলন রিকোয়েস্ট জমা হয়েছে! ব্যালেন্স কেটে রাখা হয়েছে (বাতিল হলে ফেরত পাবেন)।');
+          return { ok: true, message: 'উত্তোলন রিকোয়েস্ট জমা হয়েছে।' };
+        } catch (err) {
+          if (err instanceof Error && err.message === 'INSUFFICIENT_BALANCE') {
+            return { ok: false, message: 'পর্যাপ্ত ব্যালেন্স নেই!' };
+          }
+          return { ok: false, message: 'উত্তোলন রিকোয়েস্ট জমা দিতে সমস্যা হয়েছে। আবার চেষ্টা করুন।' };
         }
       }
 
-      showToast('উত্তোলন রিকোয়েস্ট জমা হয়েছে (অ্যাডমিন অনুমোদন অপেক্ষমাণ)');
+      const localReq: CloudWalletRequest = {
+        id: `req_w_${Date.now()}`,
+        ownerId: profile.uid,
+        ownerName: profile.displayName,
+        requestType: 'withdraw',
+        method,
+        accountNumber: trimmedNumber,
+        amount,
+        status: 'pending',
+        createdAtIso: now,
+        updatedAtIso: now,
+      };
+      setProfile((prev) => (prev ? { ...prev, demoBalance: submitCheck.nextBalance } : prev));
+      setWalletRequests((prev) => [localReq, ...prev]);
+      setTransactions((prev) => [localTx, ...prev]);
+
+      showToast('উত্তোলন রিকোয়েস্ট জমা হয়েছে! ব্যালেন্স কেটে রাখা হয়েছে (বাতিল হলে ফেরত পাবেন)।');
       return { ok: true, message: 'উত্তোলন রিকোয়েস্ট জমা হয়েছে।' };
     },
     [profile, appSettings, firebaseUser, showToast],
@@ -964,6 +1311,7 @@ export function KotipotiProvider({ children }: { children: ReactNode }) {
 
   const placeVirtualPlay = useCallback(
     async (params: {
+      playId?: string;
       gameId: string;
       gameTitle: string;
       selection: string;
@@ -979,6 +1327,7 @@ export function KotipotiProvider({ children }: { children: ReactNode }) {
         return { ok: false, message: 'পর্যাপ্ত ব্যালেন্স নেই! প্রথমে ব্যালেন্স যোগ করুন।' };
       }
 
+      const playId = params.playId ?? `play_${Date.now()}_${Math.floor(Math.random() * 900 + 100)}`;
       const nextBalance = Math.max(0, profile.demoBalance - params.stake + params.payout);
       const nextWagered = profile.totalWagered + params.stake;
       const nextWon = profile.totalWon + params.payout;
@@ -990,7 +1339,7 @@ export function KotipotiProvider({ children }: { children: ReactNode }) {
       const now = new Date().toISOString();
 
       const localPlay: CloudPlayHistoryItem = {
-        id: `play_${Date.now()}`,
+        id: playId,
         ownerId: profile.uid,
         gameId: params.gameId,
         gameTitle: params.gameTitle,
@@ -1036,6 +1385,7 @@ export function KotipotiProvider({ children }: { children: ReactNode }) {
         try {
           await recordCloudPlayRound({
             uid: firebaseUser.uid,
+            playId,
             nextBalance,
             nextTotalWagered: nextWagered,
             nextTotalWon: nextWon,
@@ -1049,9 +1399,89 @@ export function KotipotiProvider({ children }: { children: ReactNode }) {
         }
       }
 
-      return { ok: true, nextBalance };
+      return { ok: true, nextBalance, playId };
     },
     [profile, firebaseUser, showToast],
+  );
+
+  const settleTradingPlay = useCallback(
+    async (params: {
+      playId: string;
+      method: string;
+      status: 'won' | 'lost';
+      payout: number;
+      outcome: string;
+    }) => {
+      if (!profile) return { ok: false };
+      const safePayout = Math.max(0, Math.round(params.payout));
+      const now = new Date().toISOString();
+
+      setPlayHistory((prev) =>
+        prev.map((item) =>
+          item.id === params.playId && item.status === 'pending'
+            ? { ...item, status: params.status, payout: safePayout, outcome: params.outcome }
+            : item,
+        ),
+      );
+
+      if (firebaseUser && profile.authSource !== 'local-account') {
+        const res = await settleTradingPlayTransaction({
+          uid: firebaseUser.uid,
+          playId: params.playId,
+          status: params.status,
+          payout: safePayout,
+          outcome: params.outcome,
+          method: params.method,
+        });
+        if (res) {
+          setProfile((prev) =>
+            prev ? { ...prev, demoBalance: res.nextBalance, totalWon: res.nextTotalWon } : prev,
+          );
+          if (safePayout > 0) {
+            setTransactions((prev) => [
+              {
+                id: `tx_tr_${params.playId}`,
+                ownerId: profile.uid,
+                txType: 'game_win',
+                method: params.method,
+                amount: safePayout,
+                status: 'completed',
+                note: `${params.method}: ${params.outcome}`,
+                createdAtIso: now,
+              },
+              ...prev.filter((tx) => tx.id !== `tx_tr_${params.playId}`),
+            ]);
+          }
+          return { ok: true, nextBalance: res.nextBalance };
+        }
+      }
+
+      // Local-account fallback or immediate UI credit if cloud doc wasn't yet synced
+      let nextBal: number | undefined;
+      if (safePayout > 0) {
+        setProfile((prev) => {
+          if (!prev) return prev;
+          nextBal = Math.max(0, prev.demoBalance + safePayout);
+          return { ...prev, demoBalance: nextBal, totalWon: prev.totalWon + safePayout };
+        });
+        setTransactions((prev) => [
+          {
+            id: `tx_tr_${params.playId}`,
+            ownerId: profile.uid,
+            txType: 'game_win',
+            method: params.method,
+            amount: safePayout,
+            status: 'completed',
+            note: `${params.method}: ${params.outcome}`,
+            createdAtIso: now,
+          },
+          ...prev.filter((tx) => tx.id !== `tx_tr_${params.playId}`),
+        ]);
+      }
+
+      return { ok: true, nextBalance: nextBal };
+    },
+    [profile, firebaseUser],
   );
 
   const refreshBalance = useCallback(async () => {
@@ -1098,27 +1528,33 @@ export function KotipotiProvider({ children }: { children: ReactNode }) {
   const adminRefresh = useCallback(async () => {
     setAdminLoading(true);
     try {
-      const [freshSettings, freshMatches, freshBanners, freshTours] = await Promise.all([
+      const [freshSettings, freshMatches, freshBanners, freshTours, freshWinners] = await Promise.all([
         loadAppSettings(),
         loadSportsMatches(),
         loadBanners(),
         loadFfTournaments(),
+        loadLatestWinners(),
       ]);
       setAppSettings(freshSettings);
       if (freshMatches.length > 0 || isAdmin) setSportsMatches(freshMatches);
       if (freshBanners.length > 0) setBanners(freshBanners);
       if (freshTours.length > 0) setFfTournaments(freshTours);
+      setLatestWinners(freshWinners);
       if (isAdmin) {
-        const [users, reqs, refs, codes] = await Promise.all([
+        const [users, reqs, refs, codes, fbs, ffRegs] = await Promise.all([
           adminListAllUsers(),
           adminListAllWalletRequests(),
           adminListReferralClaims(),
           adminListGiftCodes(),
+          adminListFeedbacks(),
+          adminListAllFfRegistrations(),
         ]);
         setAdminUsers(users);
         setAdminRequests(reqs);
         setAdminReferralClaims(refs);
         setGiftCodes(codes);
+        setFeedbacks(fbs);
+        setAdminFfRegistrations(ffRegs);
       } else {
         setAdminRequests(walletRequests);
         setAdminUsers(
@@ -1211,12 +1647,20 @@ export function KotipotiProvider({ children }: { children: ReactNode }) {
   const adminReviewRequest = useCallback(
     async (req: CloudWalletRequest, decision: 'approved' | 'rejected', note?: string) => {
       if (isAdmin) {
-        await adminReviewWalletRequest({ request: req, decision, adminNote: note });
+        const res = await adminReviewWalletRequest({ request: req, decision, adminNote: note });
         await adminRefresh();
         if (profile && req.ownerId === profile.uid) {
           await refreshBalance();
         }
-        showToast(decision === 'approved' ? 'রিকোয়েস্ট অনুমোদিত হয়েছে!' : 'রিকোয়েস্ট বাতিল করা হয়েছে।');
+        if (!res.applied) {
+          showToast('এই রিকোয়েস্টটি আগেই প্রসেস করা হয়েছে।');
+        } else if (res.refunded) {
+          showToast(`উত্তোলন বাতিল — ৳${res.amount} ইউজারের ব্যালেন্সে ফেরত হয়েছে!`);
+        } else if (decision === 'approved') {
+          showToast('রিকোয়েস্ট অনুমোদিত হয়েছে!');
+        } else {
+          showToast('রিকোয়েস্ট বাতিল করা হয়েছে।');
+        }
       } else {
         showToast('রিকোয়েস্ট অনুমোদনের জন্য Admin Google সাইন-ইন প্রয়োজন।');
       }
@@ -1277,7 +1721,7 @@ export function KotipotiProvider({ children }: { children: ReactNode }) {
 
   const adminCreateMatch = useCallback(
     async (input: {
-      sport: 'cricket' | 'football';
+      sport: SportsType;
       league: string;
       homeTeam: string;
       awayTeam: string;
@@ -1332,13 +1776,26 @@ export function KotipotiProvider({ children }: { children: ReactNode }) {
         >
       >,
     ) => {
+      const updatedMatch: CloudSportsMatch = {
+        ...match,
+        ...patch,
+        updatedAtIso: new Date().toISOString(),
+      };
       setSportsMatches((prev) =>
-        prev.map((m) =>
-          m.id === match.id ? { ...m, ...patch, updatedAtIso: new Date().toISOString() } : m,
-        ),
+        prev.map((m) => (m.id === match.id ? updatedMatch : m)),
       );
       if (isAdmin) {
         await adminUpdateSportsMatch(match, patch);
+        // If custom markets contain a declared winnerOptionId, settle all users' matching bets immediately
+        if (patch.marketsJson && patch.marketsJson.includes('winnerOptionId')) {
+          const summary = await adminSettleAllUsersForMatch(updatedMatch);
+          if (summary.settledCount > 0) {
+            showToast(
+              `মার্কেট ফলাফল আপডেট! ${summary.settledCount}টি বেট নিষ্পত্তি হয়েছে (${summary.usersPaid} জনকে +৳${summary.totalPaid})।`,
+            );
+            return;
+          }
+        }
         showToast('ম্যাচ তথ্য ও মার্কেট আপডেট হয়েছে!');
       } else {
         showToast('লোকাল ম্যাচ তথ্য আপডেট হয়েছে।');
@@ -1349,28 +1806,74 @@ export function KotipotiProvider({ children }: { children: ReactNode }) {
 
   const adminSettleMatch = useCallback(
     async (match: CloudSportsMatch, winner: 'home' | 'draw' | 'away') => {
-      await adminUpdateMatch(match, { status: 'settled', winner });
-      const winLabel = winner === 'home' ? match.homeTeam : winner === 'away' ? match.awayTeam : 'ড্র (Draw)';
+      const settledMatch: CloudSportsMatch = {
+        ...match,
+        status: 'settled',
+        winner,
+        updatedAtIso: new Date().toISOString(),
+      };
+      setSportsMatches((prev) =>
+        prev.map((m) => (m.id === match.id ? settledMatch : m)),
+      );
+
+      const winLabel = winner === 'home' ? match.homeTeam : winner === 'away' ? match.awayTeam : 'ড্র';
+
+      if (isAdmin) {
+        await adminUpdateSportsMatch(match, { status: 'settled', winner });
+        const summary = await adminSettleAllUsersForMatch(settledMatch);
+        // Also refresh admin's own view immediately
+        if (firebaseUser) {
+          try {
+            const sub = await loadUserSubcollections(firebaseUser.uid);
+            setPlayHistory(sub.playHistory);
+            setTransactions(sub.transactions);
+            const { profile: fresh } = await loadOrCreateUserProfile({
+              uid: firebaseUser.uid,
+              displayName: profile?.displayName ?? 'কোটিপতি সদস্য',
+              email: profile?.email ?? null,
+              phone: profile?.phone ?? null,
+              referralCode: profile?.referralCode ?? 'KTP001',
+            });
+            setProfile((prev) =>
+              prev ? { ...prev, demoBalance: fresh.demoBalance, totalWon: fresh.totalWon } : prev,
+            );
+          } catch {
+            // Live owner settlement effect will also handle sync
+          }
+        }
+        showToast(
+          summary.wonCount > 0
+            ? `ফলাফল ঘোষণা: ${winLabel}! ${summary.usersPaid} জন বিজয়ীকে মোট +৳${summary.totalPaid} প্রদান করা হয়েছে।`
+            : summary.settledCount > 0
+              ? `ফলাফল ঘোষণা: ${winLabel}! ${summary.settledCount}টি বেট নিষ্পত্তি হয়েছে।`
+              : `ম্যাচের ফলাফল ঘোষণা করা হয়েছে (${winLabel})!`,
+        );
+        return;
+      }
+
+      // Local-preview fallback when not signed in as Firebase Admin
       const winMult =
         winner === 'home' ? match.homeMultiplier : winner === 'away' ? match.awayMultiplier : match.drawMultiplier;
-      const needle = `${match.homeTeam} vs ${match.awayTeam}`;
       let totalCredit = 0;
-
       setPlayHistory((prev) =>
         prev.map((p) => {
-          if (p.gameId !== 'sports-pick' || p.status !== 'pending' || !p.selection.includes(needle)) {
-            return p;
-          }
-          const matchedSide = p.selection.includes(`(${winLabel}`);
+          if (p.gameId !== 'sports-pick' || p.status !== 'pending') return p;
+          const needle = `${match.homeTeam} vs ${match.awayTeam}`.toLowerCase();
+          if (!p.selection.toLowerCase().includes(needle)) return p;
+          const selLower = p.selection.toLowerCase();
+          const matchedSide =
+            selLower.includes(`(${winLabel.toLowerCase()}`) ||
+            (winner === 'draw' && selLower.includes('(draw'));
           if (matchedSide) {
-            const payout = Math.round(p.stake * Math.max(1.01, winMult));
+            const multMatch = p.selection.match(/[·•|-]\s*(\d+(?:\.\d+)?)x?\)\s*$/i);
+            const usedMult = multMatch ? Math.max(1.01, Number(multMatch[1])) : Math.max(1.01, winMult);
+            const payout = Math.round(p.stake * usedMult);
             totalCredit += payout;
             return { ...p, payout, status: 'won', outcome: `বিজয়ী: ${winLabel} (+৳${payout})` };
           }
-          return { ...p, payout: 0, status: 'lost', outcome: `ফলাফল: ${winLabel}` };
+          return { ...p, payout: 0, status: 'lost', outcome: `ফলাফল: ${winLabel} (পরাজিত)` };
         }),
       );
-
       if (totalCredit > 0) {
         setProfile((prev) =>
           prev ? { ...prev, demoBalance: prev.demoBalance + totalCredit, totalWon: prev.totalWon + totalCredit } : prev,
@@ -1382,7 +1885,7 @@ export function KotipotiProvider({ children }: { children: ReactNode }) {
           : `ম্যাচের ফলাফল ঘোষণা করা হয়েছে (${winLabel})!`,
       );
     },
-    [adminUpdateMatch, showToast],
+    [firebaseUser, isAdmin, profile?.displayName, profile?.email, profile?.phone, profile?.referralCode, showToast],
   );
 
   const adminDeleteMatch = useCallback(
@@ -1576,6 +2079,68 @@ export function KotipotiProvider({ children }: { children: ReactNode }) {
     [profile, firebaseUser, claimedRewards, showToast],
   );
 
+  const claimReferralMilestone = useCallback(
+    async (milestone: ReferralMilestone): Promise<{ ok: boolean; message: string }> => {
+      if (!profile) return { ok: false, message: 'প্রথমে লগইন করুন।' };
+      const eligible = profile.eligibleReferrals ?? 0;
+      if (eligible < milestone.required) {
+        return {
+          ok: false,
+          message: `এই বোনাস নিতে আরও ${milestone.required - eligible} জন যোগ্য বন্ধু আমন্ত্রণ করুন।`,
+        };
+      }
+      if (claimedRewards.some((r) => r.rewardId === milestone.rewardId)) {
+        return { ok: false, message: 'এই কমিশন বোনাসটি আগেই নেওয়া হয়েছে।' };
+      }
+      const now = new Date().toISOString();
+      const amount = milestone.amount;
+      const title = `রেফারেল কমিশন বোনাস (${milestone.required} জন আমন্ত্রণ)`;
+      setProfile((prev) =>
+        prev
+          ? {
+              ...prev,
+              demoBalance: prev.demoBalance + amount,
+              todayEarnings: prev.todayEarnings + amount,
+            }
+          : prev,
+      );
+      setClaimedRewards((prev) => [
+        { rewardId: milestone.rewardId, title, amount, createdAtIso: now },
+        ...prev,
+      ]);
+      setTransactions((prev) => [
+        {
+          id: `tx_refm_${Date.now()}`,
+          ownerId: profile.uid,
+          txType: 'reward_claim',
+          method: 'রেফারেল কমিশন',
+          amount,
+          status: 'completed',
+          note: title,
+          createdAtIso: now,
+        },
+        ...prev,
+      ]);
+      if (firebaseUser && profile.authSource !== 'local-account') {
+        try {
+          await claimCloudMonthlyReward({
+            uid: firebaseUser.uid,
+            rewardId: milestone.rewardId,
+            title,
+            amount,
+            currentBalance: profile.demoBalance,
+          });
+        } catch {
+          // keep local state responsive
+        }
+      }
+      const msg = `${milestone.required} জন আমন্ত্রণের কমিশন বোনাস ৳ ${amount} যুক্ত হয়েছে!`;
+      showToast(msg);
+      return { ok: true, message: msg };
+    },
+    [profile, firebaseUser, claimedRewards, showToast],
+  );
+
   const registerFreeFire = useCallback(
     async ({
       tournament,
@@ -1730,6 +2295,151 @@ export function KotipotiProvider({ children }: { children: ReactNode }) {
     [isAdmin, showToast],
   );
 
+  const submitFeedback = useCallback(
+    async (params: {
+      category: string;
+      message: string;
+      attachmentName?: string;
+    }): Promise<{ ok: boolean; message: string }> => {
+      if (!profile) return { ok: false, message: 'প্রথমে লগইন করুন।' };
+      const cleanMsg = params.message.trim().slice(0, 500);
+      if (cleanMsg.length < 5) {
+        return { ok: false, message: 'অনুগ্রহ করে কমপক্ষে ৫ অক্ষরের বিস্তারিত লিখুন।' };
+      }
+      const localItem: CloudFeedback = {
+        id: `fb_loc_${Date.now()}`,
+        ownerId: profile.uid,
+        ownerName: profile.displayName,
+        category: params.category.slice(0, 60),
+        message: cleanMsg,
+        attachmentName: params.attachmentName,
+        status: 'pending',
+        createdAtIso: new Date().toISOString(),
+      };
+      if (firebaseUser && profile.authSource !== 'local-account') {
+        try {
+          const saved = await submitCloudFeedback({
+            ownerId: firebaseUser.uid,
+            ownerName: profile.displayName,
+            category: params.category,
+            message: cleanMsg,
+            attachmentName: params.attachmentName,
+          });
+          setFeedbacks((prev) => [saved, ...prev]);
+        } catch {
+          setFeedbacks((prev) => [localItem, ...prev]);
+        }
+      } else {
+        setFeedbacks((prev) => [localItem, ...prev]);
+      }
+      showToast('আপনার অভিযোগ/পরামর্শ সফলভাবে জমা হয়েছে!');
+      return { ok: true, message: 'ধন্যবাদ! আপনার বার্তা অ্যাডমিন প্যানেলে পাঠানো হয়েছে।' };
+    },
+    [profile, firebaseUser, showToast],
+  );
+
+  const adminAwardTournamentWinner = useCallback(
+    async (params: {
+      tournament: CloudFfTournament;
+      winnerUid: string;
+      winnerIgn: string;
+      prizeAmount: number;
+    }) => {
+      const safePrize = Math.max(0, Math.round(params.prizeAmount));
+      setFfTournaments((prev) =>
+        prev.map((t) =>
+          t.id === params.tournament.id
+            ? {
+                ...t,
+                status: 'completed',
+                winnerUid: params.winnerUid,
+                winnerIgn: params.winnerIgn,
+                winnerPrize: safePrize,
+              }
+            : t,
+        ),
+      );
+      if (isAdmin) {
+        await adminAwardFfWinner({
+          tournament: params.tournament,
+          winnerUid: params.winnerUid,
+          winnerIgn: params.winnerIgn,
+          prizeAmount: safePrize,
+        });
+        await adminRefresh();
+      }
+      if (profile && params.winnerUid === profile.uid && safePrize > 0) {
+        setProfile((prev) => (prev ? { ...prev, demoBalance: prev.demoBalance + safePrize } : prev));
+      }
+      showToast(`${params.winnerIgn} কে বিজয়ী ঘোষণা ও ৳${safePrize} পুরস্কার দেওয়া হয়েছে!`);
+    },
+    [isAdmin, adminRefresh, profile, showToast],
+  );
+
+  const adminMarkFeedbackReviewed = useCallback(
+    async (fbId: string) => {
+      setFeedbacks((prev) => prev.map((f) => (f.id === fbId ? { ...f, status: 'reviewed' } : f)));
+      if (isAdmin) {
+        await cloudAdminMarkFeedbackReviewed(fbId);
+      }
+      showToast('অভিযোগ/পরামর্শ পর্যালোচিত হিসেবে চিহ্নিত হয়েছে।');
+    },
+    [isAdmin, showToast],
+  );
+
+  const adminDeleteFeedback = useCallback(
+    async (fbId: string) => {
+      setFeedbacks((prev) => prev.filter((f) => f.id !== fbId));
+      if (isAdmin) {
+        await cloudAdminDeleteFeedback(fbId);
+      }
+      showToast('বার্তাটি মুছে ফেলা হয়েছে।');
+    },
+    [isAdmin, showToast],
+  );
+
+  const adminSaveWinner = useCallback(
+    async (input: {
+      id?: string;
+      maskedName: string;
+      gameTitle: string;
+      amount: number;
+      imageUrl?: string;
+    }) => {
+      if (isAdmin) {
+        const saved = await cloudAdminSaveLatestWinner(input);
+        setLatestWinners((prev) => {
+          const exists = prev.some((w) => w.id === saved.id);
+          return exists ? prev.map((w) => (w.id === saved.id ? saved : w)) : [saved, ...prev];
+        });
+        showToast('বিজয়ীর তথ্য Firestore-এ সংরক্ষণ হয়েছে!');
+      } else {
+        const local: CloudLatestWinner = {
+          id: input.id || `win_loc_${Date.now()}`,
+          maskedName: input.maskedName.trim() || '****000',
+          gameTitle: input.gameTitle.trim() || 'Boxing King',
+          amount: Math.max(1, Math.round(input.amount)),
+          imageUrl: input.imageUrl?.trim() || undefined,
+          createdAtIso: new Date().toISOString(),
+        };
+        setLatestWinners((prev) => [local, ...prev.filter((w) => w.id !== local.id)]);
+        showToast('বিজয়ীর তথ্য লোকাল প্রিভিউতে যোগ হয়েছে।');
+      }
+    },
+    [isAdmin, showToast],
+  );
+
+  const adminDeleteWinner = useCallback(
+    async (id: string) => {
+      setLatestWinners((prev) => prev.filter((w) => w.id !== id));
+      if (isAdmin) {
+        await cloudAdminDeleteLatestWinner(id);
+      }
+      showToast('বিজয়ীর রেকর্ড মুছে ফেলা হয়েছে।');
+    },
+    [isAdmin, showToast],
+  );
+
   const value: KotipotiContextValue = {
     stage,
     setStage,
@@ -1758,9 +2468,15 @@ export function KotipotiProvider({ children }: { children: ReactNode }) {
     setLanguage,
     updateDisplayName,
     updateBoundWallet,
+    addBoundWallet,
+    removeBoundWallet,
+    updateSecurityMeta,
+    setTransactionPin,
+    verifyTransactionPin,
     submitDepositRequest,
     submitWithdrawRequest,
     placeVirtualPlay,
+    settleTradingPlay,
     refreshBalance,
     adminUsers,
     adminRequests,
@@ -1783,14 +2499,24 @@ export function KotipotiProvider({ children }: { children: ReactNode }) {
     giftCodes,
     ffTournaments,
     ffRegistrations,
+    adminFfRegistrations,
+    feedbacks,
+    latestWinners,
     claimGiftCode,
     claimVipLevelReward,
     claimMonthlyRewardDay,
+    claimReferralMilestone,
     registerFreeFire,
+    submitFeedback,
     adminSaveGiftCode,
     adminDeleteGiftCode,
     adminSaveTournament,
     adminDeleteTournament,
+    adminAwardTournamentWinner,
+    adminMarkFeedbackReviewed,
+    adminDeleteFeedback,
+    adminSaveWinner,
+    adminDeleteWinner,
   };
 
   return <KotipotiContext.Provider value={value}>{children}</KotipotiContext.Provider>;

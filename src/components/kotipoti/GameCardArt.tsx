@@ -600,6 +600,34 @@ function ArtworkScene({ artKey }: { artKey: string }) {
         </svg>
       );
 
+    case 'mod-bti-sports':
+      return (
+        <svg viewBox="0 0 200 200" className="h-full w-full" aria-hidden="true">
+          <defs>
+            <linearGradient id="btiBg" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#1E242E" />
+              <stop offset="100%" stopColor="#065F46" />
+            </linearGradient>
+          </defs>
+          <rect width="200" height="200" fill="url(#btiBg)" />
+          <circle cx="100" cy="82" r="44" fill="#10B981" fillOpacity="0.2" stroke="#10B981" strokeWidth="4" />
+          <text x="100" y="96" textAnchor="middle" fill="#FFFFFF" fontSize="38" fontWeight="900">BTi</text>
+          <rect x="38" y="142" width="124" height="28" rx="14" fill="#10B981" />
+          <text x="100" y="161" textAnchor="middle" fill="#052E16" fontSize="14" fontWeight="900">LIVE SPORTS</text>
+        </svg>
+      );
+
+    case 'game-ice-fishing':
+      return (
+        <svg viewBox="0 0 200 200" className="h-full w-full" aria-hidden="true">
+          <rect width="200" height="200" fill="#07263A" />
+          <circle cx="100" cy="86" r="56" fill="#0284C7" stroke="#BAE6FD" strokeWidth="6" />
+          <circle cx="100" cy="86" r="32" fill="#F97316" stroke="#FFFFFF" strokeWidth="3" />
+          <circle cx="100" cy="86" r="14" fill="#DC2626" />
+          <text x="100" y="182" textAnchor="middle" fill="#BAE6FD" fontSize="16" fontWeight="900">ICE FISHING</text>
+        </svg>
+      );
+
     default:
       return (
         <svg viewBox="0 0 200 200" className="h-full w-full" aria-hidden="true">

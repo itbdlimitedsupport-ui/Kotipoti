@@ -3,6 +3,7 @@ import { RefreshCw } from 'lucide-react';
 import { useKotipoti } from '../../../context/KotipotiContext';
 import { draw5DNumbers, type D5Result } from '../../../utils/gameEngines';
 import { formatBdt } from '../../../utils/kotipotiFormat';
+import { drawControlledOutcome, resolveEffectiveWinRate } from '../../../utils/gameWinRate';
 import { ChipSelector, GameHistoryList, GamePageShell } from './GamePageShell';
 import { LotteryResultPopup, type LotteryReceiptData } from './LotteryResultPopup';
 
@@ -16,7 +17,7 @@ export function D5Page({
   onBackHome: () => void;
   onOpenWallet: () => void;
 }) {
-  const { placeVirtualPlay, showToast } = useKotipoti();
+  const { appSettings, placeVirtualPlay, showToast } = useKotipoti();
   const [stake, setStake] = useState(50);
   const [countdown, setCountdown] = useState(60);
   const [activeTab, setActiveTab] = useState<PosTab>('SUM');
@@ -34,8 +35,23 @@ export function D5Page({
   async function handleDraw() {
     if (rolling) return;
     setRolling(true);
-    const res = draw5DNumbers();
     const posIndex = ['A', 'B', 'C', 'D', 'E'].indexOf(activeTab);
+    const isD5Win = (candidate: D5Result) => {
+      if (posIndex >= 0) {
+        const targetDigit = candidate.digits[posIndex];
+        if (digitPick !== null) return targetDigit === digitPick;
+        const sizeOk = (pick === 'big' && targetDigit >= 5) || (pick === 'small' && targetDigit <= 4);
+        const parOk = (pick === 'even' && targetDigit % 2 === 0) || (pick === 'odd' && targetDigit % 2 === 1);
+        return sizeOk || parOk;
+      }
+      return pick === candidate.size || pick === candidate.parity;
+    };
+    const res = drawControlledOutcome({
+      winRatePct: resolveEffectiveWinRate(appSettings, 'd5'),
+      draw: () => draw5DNumbers(),
+      isWin: isD5Win,
+      maxAttempts: 60,
+    });
 
     let won = false;
     let mult = 1.96;

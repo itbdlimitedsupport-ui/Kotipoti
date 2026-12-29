@@ -19,6 +19,14 @@ import {
 import { DEFAULT_APP_SETTINGS, type BannerActionType, type BannerItem } from '../data/kotipotiData';
 import type { WalletChannelType } from '../utils/kotipotiFormat';
 import { resolveSportsBetSettlement, type SportsSettlementResult } from '../utils/sportsSettlement';
+import {
+  clampCrashMaxMultiplier,
+  clampWinRate,
+  DEFAULT_CRASH_MAX_MULTIPLIER,
+  DEFAULT_GLOBAL_WIN_RATE,
+  parseGameWinRates,
+  serializeGameWinRates,
+} from '../utils/gameWinRate';
 import { computeWalletRequestSubmitDelta, computeWalletReviewDelta } from '../utils/walletLedger';
 import { OperationType, db, handleFirestoreError } from './config';
 
@@ -45,6 +53,9 @@ export interface CloudAppSettings {
   firstDepositBonusPercent: number;
   turnoverMultiplier: number;
   disabledGames: string[];
+  globalWinRate: number;
+  crashMaxMultiplier: number;
+  gameWinRatesJson: string;
 }
 
 export interface CloudUserProfile {
@@ -211,33 +222,55 @@ function safeChannelType(val: unknown): WalletChannelType {
   return val === 'payment' || val === 'agent' ? val : 'personal';
 }
 
+function mapAppSettingsData(d: Record<string, unknown>): CloudAppSettings {
+  return {
+    appTitle: String(d.appTitle ?? DEFAULT_APP_SETTINGS.appTitle),
+    announcement: String(d.announcement ?? DEFAULT_APP_SETTINGS.announcement),
+    bkashNumber: String(d.bkashNumber ?? DEFAULT_APP_SETTINGS.bkashNumber),
+    nagadNumber: String(d.nagadNumber ?? DEFAULT_APP_SETTINGS.nagadNumber),
+    rocketNumber: String(d.rocketNumber ?? DEFAULT_APP_SETTINGS.rocketNumber),
+    upayNumber: String(d.upayNumber ?? DEFAULT_APP_SETTINGS.upayNumber),
+    bkashType: safeChannelType(d.bkashType ?? DEFAULT_APP_SETTINGS.bkashType),
+    nagadType: safeChannelType(d.nagadType ?? DEFAULT_APP_SETTINGS.nagadType),
+    rocketType: safeChannelType(d.rocketType ?? DEFAULT_APP_SETTINGS.rocketType),
+    upayType: safeChannelType(d.upayType ?? DEFAULT_APP_SETTINGS.upayType),
+    minDeposit: Number(d.minDeposit ?? DEFAULT_APP_SETTINGS.minDeposit),
+    maxDeposit: Number(d.maxDeposit ?? DEFAULT_APP_SETTINGS.maxDeposit),
+    minWithdraw: Number(d.minWithdraw ?? DEFAULT_APP_SETTINGS.minWithdraw),
+    referralBonus: Number(d.referralBonus ?? DEFAULT_APP_SETTINGS.referralBonus),
+    firstDepositBonusPercent: Number(d.firstDepositBonusPercent ?? DEFAULT_APP_SETTINGS.firstDepositBonusPercent),
+    turnoverMultiplier: Number(d.turnoverMultiplier ?? DEFAULT_APP_SETTINGS.turnoverMultiplier),
+    disabledGames: Array.isArray(d.disabledGames) ? d.disabledGames.map(String) : [],
+    globalWinRate: clampWinRate(d.globalWinRate, DEFAULT_GLOBAL_WIN_RATE),
+    crashMaxMultiplier: clampCrashMaxMultiplier(d.crashMaxMultiplier, DEFAULT_CRASH_MAX_MULTIPLIER),
+    gameWinRatesJson: serializeGameWinRates(
+      parseGameWinRates(typeof d.gameWinRatesJson === 'string' ? d.gameWinRatesJson : '{}'),
+    ),
+  };
+}
+
 export async function loadAppSettings(): Promise<CloudAppSettings> {
   try {
     const snap = await getDoc(doc(db, 'appSettings', 'global'));
     if (!snap.exists()) return { ...DEFAULT_APP_SETTINGS };
-    const d = snap.data();
-    return {
-      appTitle: String(d.appTitle ?? DEFAULT_APP_SETTINGS.appTitle),
-      announcement: String(d.announcement ?? DEFAULT_APP_SETTINGS.announcement),
-      bkashNumber: String(d.bkashNumber ?? DEFAULT_APP_SETTINGS.bkashNumber),
-      nagadNumber: String(d.nagadNumber ?? DEFAULT_APP_SETTINGS.nagadNumber),
-      rocketNumber: String(d.rocketNumber ?? DEFAULT_APP_SETTINGS.rocketNumber),
-      upayNumber: String(d.upayNumber ?? DEFAULT_APP_SETTINGS.upayNumber),
-      bkashType: safeChannelType(d.bkashType ?? DEFAULT_APP_SETTINGS.bkashType),
-      nagadType: safeChannelType(d.nagadType ?? DEFAULT_APP_SETTINGS.nagadType),
-      rocketType: safeChannelType(d.rocketType ?? DEFAULT_APP_SETTINGS.rocketType),
-      upayType: safeChannelType(d.upayType ?? DEFAULT_APP_SETTINGS.upayType),
-      minDeposit: Number(d.minDeposit ?? DEFAULT_APP_SETTINGS.minDeposit),
-      maxDeposit: Number(d.maxDeposit ?? DEFAULT_APP_SETTINGS.maxDeposit),
-      minWithdraw: Number(d.minWithdraw ?? DEFAULT_APP_SETTINGS.minWithdraw),
-      referralBonus: Number(d.referralBonus ?? DEFAULT_APP_SETTINGS.referralBonus),
-      firstDepositBonusPercent: Number(d.firstDepositBonusPercent ?? DEFAULT_APP_SETTINGS.firstDepositBonusPercent),
-      turnoverMultiplier: Number(d.turnoverMultiplier ?? DEFAULT_APP_SETTINGS.turnoverMultiplier),
-      disabledGames: Array.isArray(d.disabledGames) ? d.disabledGames.map(String) : [],
-    };
+    return mapAppSettingsData(snap.data());
   } catch {
     return { ...DEFAULT_APP_SETTINGS };
   }
+}
+
+export function subscribeAppSettings(onUpdate: (settings: CloudAppSettings) => void): Unsubscribe {
+  return onSnapshot(
+    doc(db, 'appSettings', 'global'),
+    (snap) => {
+      if (snap.exists()) {
+        onUpdate(mapAppSettingsData(snap.data()));
+      }
+    },
+    () => {
+      // silent fallback
+    },
+  );
 }
 
 export async function saveAppSettings(settings: CloudAppSettings): Promise<void> {
@@ -261,6 +294,9 @@ export async function saveAppSettings(settings: CloudAppSettings): Promise<void>
       firstDepositBonusPercent: Math.max(0, Math.min(200, Number(settings.firstDepositBonusPercent) || 0)),
       turnoverMultiplier: Math.max(0, Math.min(50, Number(settings.turnoverMultiplier) || 0)),
       disabledGames: settings.disabledGames.slice(0, 80),
+      globalWinRate: clampWinRate(settings.globalWinRate, DEFAULT_GLOBAL_WIN_RATE),
+      crashMaxMultiplier: clampCrashMaxMultiplier(settings.crashMaxMultiplier, DEFAULT_CRASH_MAX_MULTIPLIER),
+      gameWinRatesJson: serializeGameWinRates(parseGameWinRates(settings.gameWinRatesJson)),
       updatedAt: serverTimestamp(),
     });
   } catch (err) {

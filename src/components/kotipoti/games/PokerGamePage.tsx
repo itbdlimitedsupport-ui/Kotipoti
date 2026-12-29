@@ -8,6 +8,7 @@ import {
   type PlayingCard,
 } from '../../../utils/arcadeEngines';
 import { formatBdt } from '../../../utils/kotipotiFormat';
+import { drawControlledOutcome, resolveEffectiveWinRate } from '../../../utils/gameWinRate';
 import { ChipSelector, GameHistoryList, GamePageShell } from './GamePageShell';
 
 function suitSym(suit: CardSuit): string {
@@ -33,7 +34,7 @@ export function PokerGamePage({
   onBackHome: () => void;
   onOpenWallet: () => void;
 }) {
-  const { placeVirtualPlay, showToast } = useKotipoti();
+  const { appSettings, placeVirtualPlay, showToast } = useKotipoti();
   const [stake, setStake] = useState(50);
   const [phase, setPhase] = useState<'bet' | 'hold'>('bet');
   const [deck, setDeck] = useState<PlayingCard[]>([]);
@@ -57,12 +58,22 @@ export function PokerGamePage({
 
   async function handleDraw() {
     if (phase !== 'hold') return;
-    let pointer = 0;
-    const finalHand = hand.map((card, i) => {
-      if (held[i]) return card;
-      const next = deck[pointer] ?? card;
-      pointer += 1;
-      return next;
+    const finalHand = drawControlledOutcome({
+      winRatePct: resolveEffectiveWinRate(appSettings, 'texas-poker'),
+      draw: () => {
+        const pool = buildShuffledDeck().filter(
+          (c) => !hand.some((h, i) => held[i] && h.rank === c.rank && h.suit === c.suit),
+        );
+        let pointer = 0;
+        return hand.map((card, i) => {
+          if (held[i]) return card;
+          const next = pool[pointer] ?? card;
+          pointer += 1;
+          return next;
+        });
+      },
+      isWin: (candidate) => evaluatePokerHand(candidate).multiplier > 0,
+      maxAttempts: 40,
     });
     const evalRes = evaluatePokerHand(finalHand);
     const payout = Math.round(stake * evalRes.multiplier);

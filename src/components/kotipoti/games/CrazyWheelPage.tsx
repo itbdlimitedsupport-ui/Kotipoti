@@ -4,6 +4,7 @@ import { useKotipoti } from '../../../context/KotipotiContext';
 import { KOTIPOTI_ASSETS } from '../../../data/kotipotiData';
 import { secureRandomInt } from '../../../utils/gameEngines';
 import { formatBdt } from '../../../utils/kotipotiFormat';
+import { drawControlledOutcome, resolveEffectiveWinRate } from '../../../utils/gameWinRate';
 import { ChipSelector, GameHistoryList, GamePageShell } from './GamePageShell';
 
 type BetKey = '1' | '2' | '5' | '10' | 'coin' | 'hunt' | 'pachinko' | 'crazy';
@@ -71,7 +72,7 @@ export function CrazyWheelPage({
   onBackHome: () => void;
   onOpenWallet: () => void;
 }) {
-  const { placeVirtualPlay, showToast } = useKotipoti();
+  const { appSettings, placeVirtualPlay, showToast } = useKotipoti();
   const [stake, setStake] = useState(50);
   const [pickedKey, setPickedKey] = useState<BetKey>('1');
   const [rotation, setRotation] = useState(0);
@@ -108,8 +109,21 @@ export function CrazyWheelPage({
     const activeTopSlot = hasTopSlotHit ? { target: tsTarget, mult: tsMult } : null;
     setTopSlot(activeTopSlot);
 
-    // Pick exact winning wedge index mathematically
-    const targetIdx = secureRandomInt(SLICE_COUNT);
+    // Pick exact winning wedge index mathematically, honoring admin win rate for crazy-wheel
+    const targetIdx = drawControlledOutcome({
+      winRatePct: resolveEffectiveWinRate(appSettings, 'crazy-wheel'),
+      draw: () => secureRandomInt(SLICE_COUNT),
+      isWin: (idx) => WHEEL_SLICES[idx].key === pickedKey,
+      maxAttempts: 120,
+      fallbackWin: () => {
+        const matches = WHEEL_SLICES.map((s, i) => (s.key === pickedKey ? i : -1)).filter((i) => i >= 0);
+        return matches.length > 0 ? matches[secureRandomInt(matches.length)] : secureRandomInt(SLICE_COUNT);
+      },
+      fallbackLose: () => {
+        const misses = WHEEL_SLICES.map((s, i) => (s.key !== pickedKey ? i : -1)).filter((i) => i >= 0);
+        return misses.length > 0 ? misses[secureRandomInt(misses.length)] : secureRandomInt(SLICE_COUNT);
+      },
+    });
     const winningSlice = WHEEL_SLICES[targetIdx];
 
     // Rotate wheel so center of targetIdx aligns directly under the 12 o'clock flapper pointer!

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Fish, RefreshCw, RotateCcw, Sparkles } from 'lucide-react';
 import { useKotipoti } from '../../../context/KotipotiContext';
 import { formatBdt } from '../../../utils/kotipotiFormat';
+import { drawControlledOutcome, resolveEffectiveWinRate } from '../../../utils/gameWinRate';
 import {
   ICE_WHEEL_SEGMENTS,
   resolveIceFishingRound,
@@ -30,7 +31,7 @@ export function IceFishingGamePage({
   onBack: () => void;
   onDeposit: () => void;
 }) {
-  const { profile, placeVirtualPlay, showToast, refreshBalance } = useKotipoti();
+  const { profile, appSettings, placeVirtualPlay, showToast, refreshBalance } = useKotipoti();
   const balance = profile?.demoBalance ?? 0;
 
   const [showSplash, setShowSplash] = useState(true);
@@ -122,7 +123,12 @@ export function IceFishingGamePage({
 
     setSpinning(true);
     setResultOverlay(null);
-    const outcome = resolveIceFishingRound(bets);
+    const outcome = drawControlledOutcome({
+      winRatePct: resolveEffectiveWinRate(appSettings, 'ice-fishing'),
+      draw: () => resolveIceFishingRound(bets),
+      isWin: (o) => o.totalPayout > 0,
+      maxAttempts: 60,
+    });
 
     // Compute rotation so winning segment lands cleanly beneath top pointer (0 deg)
     const segCenter = outcome.segmentIndex * SEGMENT_DEG + SEGMENT_DEG / 2;

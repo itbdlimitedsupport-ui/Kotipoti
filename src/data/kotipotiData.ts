@@ -1155,6 +1155,9 @@ export const DEFAULT_APP_SETTINGS = {
   firstDepositBonusPercent: 68,
   turnoverMultiplier: 10,
   disabledGames: [] as string[],
+  globalWinRate: 50,
+  crashMaxMultiplier: 1000,
+  gameWinRatesJson: '{}',
 };
 
 export const DRAWER_LINKS: { id: string; labelBn: string; labelEn: string; route?: string; action?: string }[] = [

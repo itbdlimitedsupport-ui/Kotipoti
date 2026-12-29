@@ -7,6 +7,7 @@ import {
   flipCoin,
 } from '../../../utils/arcadeEngines';
 import { formatBdt } from '../../../utils/kotipotiFormat';
+import { drawControlledOutcome, resolveEffectiveWinRate } from '../../../utils/gameWinRate';
 import { ChipSelector, GameHistoryList, GamePageShell } from './GamePageShell';
 
 export type FlipVariant = 'heads-tails' | 'hi-lo-royal' | 'dragon-tiger' | 'andar-bahar';
@@ -28,7 +29,7 @@ export function InstantFlipGamePage({
   onBackHome: () => void;
   onOpenWallet: () => void;
 }) {
-  const { placeVirtualPlay, showToast } = useKotipoti();
+  const { appSettings, placeVirtualPlay, showToast } = useKotipoti();
   const [stake, setStake] = useState(50);
   const [busy, setBusy] = useState(false);
   const [currentCard, setCurrentCard] = useState(7);
@@ -65,20 +66,36 @@ export function InstantFlipGamePage({
     let payout = 0;
     let outcome = '';
 
+    const winRate = resolveEffectiveWinRate(appSettings, variant);
     if (variant === 'heads-tails') {
-      const res = flipCoin();
+      const res = drawControlledOutcome({
+        winRatePct: winRate,
+        draw: () => flipCoin(),
+        isWin: (r) => r === choice,
+        maxAttempts: 30,
+      });
       setDisplayLeft(res === 'heads' ? '👑' : '🪙');
       payout = res === choice ? Math.round(stake * 1.96) : 0;
       outcome = res === 'heads' ? 'হেড (Heads)' : 'টেল (Tails)';
     } else if (variant === 'hi-lo-royal') {
-      const res = drawHiLoCard(currentCard, choice as 'high' | 'low');
+      const res = drawControlledOutcome({
+        winRatePct: winRate,
+        draw: () => drawHiLoCard(currentCard, choice as 'high' | 'low'),
+        isWin: (r) => r.won,
+        maxAttempts: 60,
+      });
       setDisplayLeft(cardLabel(currentCard));
       setDisplayRight(cardLabel(res.nextCard));
       setCurrentCard(res.nextCard);
       payout = res.won ? Math.round(stake * res.multiplier) : 0;
       outcome = `নতুন কার্ড: ${cardLabel(res.nextCard)} (${res.won ? 'জয়' : 'মিলেনি'})`;
     } else if (variant === 'dragon-tiger') {
-      const res = drawDragonTiger();
+      const res = drawControlledOutcome({
+        winRatePct: winRate,
+        draw: () => drawDragonTiger(),
+        isWin: (r) => r.winner === choice,
+        maxAttempts: 120,
+      });
       setDisplayLeft(cardLabel(res.dragon));
       setDisplayRight(cardLabel(res.tiger));
       if (choice === res.winner) {
@@ -86,7 +103,12 @@ export function InstantFlipGamePage({
       }
       outcome = `ড্রাগন ${cardLabel(res.dragon)} vs টাইগার ${cardLabel(res.tiger)}`;
     } else {
-      const res = drawAndarBahar();
+      const res = drawControlledOutcome({
+        winRatePct: winRate,
+        draw: () => drawAndarBahar(),
+        isWin: (r) => r.winner === choice,
+        maxAttempts: 40,
+      });
       setDisplayLeft(`জোকার ${cardLabel(res.jokerCard)}`);
       setDisplayRight(res.winner === 'andar' ? 'আন্দার' : 'বাহার');
       payout = res.winner === choice ? Math.round(stake * 1.94) : 0;

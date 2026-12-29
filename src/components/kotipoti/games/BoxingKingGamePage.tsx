@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useKotipoti } from '../../../context/KotipotiContext';
 import { formatBdt } from '../../../utils/kotipotiFormat';
+import { drawControlledOutcome, resolveEffectiveWinRate } from '../../../utils/gameWinRate';
 import {
   BK_BUY_BONUS_FACTOR,
   BK_COMBO_MULTIPLIERS,
@@ -144,7 +145,7 @@ export function BoxingKingGamePage({
   onBack: () => void;
   onDeposit: () => void;
 }) {
-  const { profile, placeVirtualPlay, showToast, refreshBalance } = useKotipoti();
+  const { profile, appSettings, placeVirtualPlay, showToast, refreshBalance } = useKotipoti();
   const balance = profile?.demoBalance ?? 0;
   const balanceRef = useRef(balance);
   useEffect(() => {
@@ -196,10 +197,16 @@ export function BoxingKingGamePage({
       setBuyModalOpen(false);
     }
 
-    const outcome = runBkSpin({
-      bet,
-      isFreeSpin: isFree,
-      forceScatters: isBuy ? 3 : 0,
+    const outcome = drawControlledOutcome({
+      winRatePct: resolveEffectiveWinRate(appSettings, 'boxing-king'),
+      draw: () =>
+        runBkSpin({
+          bet,
+          isFreeSpin: isFree,
+          forceScatters: isBuy ? 3 : 0,
+        }),
+      isWin: (o) => o.totalWin > 0,
+      maxAttempts: 40,
     });
 
     const stepDelay = turbo ? 210 : 500;

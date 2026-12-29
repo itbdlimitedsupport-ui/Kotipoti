@@ -65,6 +65,7 @@ import {
   settleTradingPlayTransaction,
   settleUserPendingSportsBets,
   submitCloudFeedback,
+  subscribeAppSettings,
   subscribeSportsMatches,
   toggleCloudFavorite,
   updatePrivateInfo,
@@ -491,6 +492,9 @@ export function KotipotiProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void testFirestoreConnection();
     void loadAppSettings().then((s) => setAppSettings(s));
+    const unsubSettings = subscribeAppSettings((s) => {
+      setAppSettings(s);
+    });
     void loadBanners().then((rows) => {
       if (rows.length > 0) setBanners(rows);
     });
@@ -582,6 +586,7 @@ export function KotipotiProvider({ children }: { children: ReactNode }) {
     });
     return () => {
       unsub();
+      unsubSettings();
       unsubMatches();
     };
   }, [showToast]);
@@ -2033,7 +2038,7 @@ export function KotipotiProvider({ children }: { children: ReactNode }) {
     async (dayState: RewardDayState): Promise<{ ok: boolean; message: string }> => {
       if (!profile) return { ok: false, message: 'প্রথমে লগইন করুন।' };
       if (dayState.status !== 'claimable') {
-        return { ok: false, message: `এই পুরস্কার শুধু মাসের ${dayState.day} তারিখে দাবি করা যাবে।` };
+        return { ok: false, message: `এই পুরস্কার ${dayState.targetDateDisplay} তারিখে দাবি করা যাবে।` };
       }
       if (claimedRewards.some((r) => r.rewardId === dayState.rewardId)) {
         return { ok: false, message: 'এই মাসের এই তারিখের পুরস্কার আগেই নেওয়া হয়েছে।' };

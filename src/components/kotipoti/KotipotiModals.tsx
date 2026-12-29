@@ -419,10 +419,6 @@ export function WalletDepositModal({
                 </div>
               </div>
 
-              <div className="rounded-xl border border-amber-400/25 bg-amber-500/10 p-3 text-[11px] leading-relaxed text-amber-100">
-                দ্রষ্টব্য: এটি শুধুমাত্র অ্যাডমিন-ভেরিফাইড ভার্চুয়াল পয়েন্টস রিকোয়েস্ট সিস্টেম। কোনো বাস্তব অর্থ গ্রহণ করা হয় না।
-              </div>
-
               {formError && <p className="text-xs text-rose-300">{formError}</p>}
 
               <button

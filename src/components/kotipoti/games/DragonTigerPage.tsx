@@ -7,6 +7,7 @@ import {
   type PlayingCard,
 } from '../../../utils/arcadeEngines';
 import { formatBdt } from '../../../utils/kotipotiFormat';
+import { drawControlledOutcome, resolveEffectiveWinRate } from '../../../utils/gameWinRate';
 import { ChipSelector, GameHistoryList, GamePageShell } from './GamePageShell';
 
 function suitSymbol(suit: CardSuit): string {
@@ -49,7 +50,7 @@ export function DragonTigerPage({
   onBackHome: () => void;
   onOpenWallet: () => void;
 }) {
-  const { placeVirtualPlay, showToast } = useKotipoti();
+  const { appSettings, placeVirtualPlay, showToast } = useKotipoti();
   const [stake, setStake] = useState(50);
   const [dealing, setDealing] = useState(false);
   const [dragonCard, setDragonCard] = useState<PlayingCard | null>(null);
@@ -64,7 +65,16 @@ export function DragonTigerPage({
     setTigerCard(null);
 
     window.setTimeout(async () => {
-      const res = drawDragonTigerRoyal();
+      const res = drawControlledOutcome({
+        winRatePct: resolveEffectiveWinRate(appSettings, 'dragon-tiger'),
+        draw: () => drawDragonTigerRoyal(),
+        isWin: (r) =>
+          (pick === 'dragon' && r.winner === 'dragon') ||
+          (pick === 'tiger' && r.winner === 'tiger') ||
+          (pick === 'tie' && r.winner === 'tie') ||
+          (pick === 'suited-tie' && r.suitedTie),
+        maxAttempts: 160,
+      });
       setDragonCard(res.dragon);
       setTigerCard(res.tiger);
       const code: 'D' | 'T' | 'E' = res.winner === 'dragon' ? 'D' : res.winner === 'tiger' ? 'T' : 'E';

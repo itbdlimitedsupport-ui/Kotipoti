@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useKotipoti } from '../../../context/KotipotiContext';
 import { drawBingoCardAndBalls } from '../../../utils/arcadeEngines';
+import { drawControlledOutcome, resolveEffectiveWinRate } from '../../../utils/gameWinRate';
 import { formatBdt } from '../../../utils/kotipotiFormat';
 import { ChipSelector, GameHistoryList, GamePageShell } from './GamePageShell';
 
@@ -11,7 +12,7 @@ export function BingoLotteryPage({
   onBackHome: () => void;
   onOpenWallet: () => void;
 }) {
-  const { placeVirtualPlay, showToast } = useKotipoti();
+  const { appSettings, placeVirtualPlay, showToast } = useKotipoti();
   const [stake, setStake] = useState(50);
   const [busy, setBusy] = useState(false);
   const [card, setCard] = useState<number[]>([3, 7, 11, 14, 18, 21, 5, 9, 24]);
@@ -23,7 +24,13 @@ export function BingoLotteryPage({
     if (busy) return;
     setBusy(true);
     window.setTimeout(async () => {
-      const res = drawBingoCardAndBalls();
+      const winRate = resolveEffectiveWinRate(appSettings, 'bingo-lottery');
+      const res = drawControlledOutcome({
+        winRatePct: winRate,
+        draw: () => drawBingoCardAndBalls(),
+        isWin: (r) => r.multiplier > 0,
+        maxAttempts: 80,
+      });
       setCard(res.card);
       setDrawn(res.drawn);
       setMatched(res.matched);

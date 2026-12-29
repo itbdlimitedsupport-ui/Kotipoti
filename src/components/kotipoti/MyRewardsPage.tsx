@@ -1,22 +1,28 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
-  Calendar,
+  CalendarClock,
   CheckCircle2,
+  ChevronLeft,
   ChevronRight,
-  Clock,
   Coins,
   Copy,
   Crown,
   Gift,
+  Info,
   MessageCircle,
   RefreshCw,
   UserPlus,
+  X,
 } from 'lucide-react';
 import { useKotipoti } from '../../context/KotipotiContext';
 import { KOTIPOTI_ASSETS } from '../../data/kotipotiData';
 import { computeVipProgress, formatBdt } from '../../utils/kotipotiFormat';
-import { getRewardDayStatuses, type RewardDayState } from '../../utils/sportsAdminMarkets';
+import {
+  formatRewardCountdown,
+  getRewardDayStatuses,
+  type RewardDayState,
+} from '../../utils/sportsAdminMarkets';
 
 interface MyRewardsPageProps {
   onBack: () => void;
@@ -33,17 +39,32 @@ export function MyRewardsPage({
   onOpenGiftCode,
   onOpenSupport,
 }: MyRewardsPageProps) {
-  const { profile, claimedRewards, refreshBalance, claimMonthlyRewardDay, showToast } = useKotipoti();
-  const [activePanel, setActivePanel] = useState<'claim' | 'rescue'>('claim');
+  const { profile, claimedRewards, refreshBalance, claimMonthlyRewardDay, showToast } =
+    useKotipoti();
+  const [viewMode, setViewMode] = useState<'hub' | 'claim'>('hub');
+  const [showRescuePanel, setShowRescuePanel] = useState(false);
+  const [showClaimHistory, setShowClaimHistory] = useState(false);
+  const [infoModalItem, setInfoModalItem] = useState<RewardDayState | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  // Tick every second for the live countdown timers inside the Claim Rewards page
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
 
   const vip = computeVipProgress(profile?.totalWagered ?? 0);
   const netLoss = Math.max(0, (profile?.totalWagered ?? 0) - (profile?.totalWon ?? 0));
   const rescueEstimate = netLoss >= 500 ? Math.min(2000, Math.round(netLoss * 0.05)) : 0;
 
   const rewardDays = useMemo<RewardDayState[]>(
-    () => getRewardDayStatuses(claimedRewards.map((r) => r.rewardId)),
-    [claimedRewards],
+    () =>
+      getRewardDayStatuses(
+        claimedRewards.map((r) => r.rewardId),
+        new Date(nowMs),
+      ),
+    [claimedRewards, nowMs],
   );
 
   const claimableCount = rewardDays.filter((r) => r.status === 'claimable').length;
@@ -59,15 +80,287 @@ export function MyRewardsPage({
   }
 
   async function handleClaimDay(dayState: RewardDayState) {
-    if (busyId || dayState.status !== 'claimable') return;
+    if (busyId) return;
+    if (dayState.status === 'claimed') {
+      showToast('এই তারিখের পুরস্কার আগেই নেওয়া হয়েছে।');
+      return;
+    }
+    if (dayState.status !== 'claimable') {
+      showToast(`এই পুরস্কার ${dayState.targetDateDisplay} তারিখে দাবি করা যাবে।`);
+      return;
+    }
     setBusyId(dayState.rewardId);
     await claimMonthlyRewardDay(dayState);
     setBusyId(null);
   }
 
+  /* ───────────── Full-Screen "দাবি করা" Page (matching attached sky-blue voucher screenshot) ───────────── */
+  if (viewMode === 'claim') {
+    return (
+      <div className="fixed inset-0 z-50 mx-auto flex w-full max-w-[480px] flex-col overflow-y-auto bg-[#F1F5F9] text-slate-900">
+        {/* Crimson Top Bar */}
+        <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between bg-[#D62828] px-3 text-white shadow">
+          <button
+            type="button"
+            onClick={() => setViewMode('hub')}
+            aria-label="পিছনে যান"
+            className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-white/15"
+          >
+            <ChevronLeft className="h-6 w-6 text-[#FDE047]" />
+          </button>
+
+          <h1 className="text-[17px] font-bold tracking-wide">দাবি করা</h1>
+
+          <button
+            type="button"
+            onClick={() => setShowClaimHistory((prev) => !prev)}
+            aria-label="দাবির ইতিহাস"
+            className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-white/15"
+          >
+            <CalendarClock className="h-5 w-5" />
+          </button>
+        </header>
+
+        {/* Sky-Blue Wavy Hero Banner */}
+        <section className="relative shrink-0 overflow-hidden bg-gradient-to-br from-[#02A8F4] via-[#1FC3FF] to-[#0096E0] px-5 pb-12 pt-5 text-white">
+          {/* Decorative bubbles */}
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute right-6 top-6 h-12 w-12 rounded-full bg-white/15"
+          />
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute left-40 top-3 h-7 w-7 rounded-full bg-white/20"
+          />
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute left-28 bottom-8 h-5 w-5 rounded-full bg-white/15"
+          />
+
+          <div className="relative z-10 flex items-center gap-4">
+            <img
+              src={KOTIPOTI_ASSETS.logo}
+              alt={profile?.displayName ?? 'সদস্য'}
+              className="h-20 w-20 shrink-0 rounded-full border-4 border-sky-200/80 bg-white object-cover shadow-lg"
+            />
+            <div className="min-w-0">
+              <p className="truncate text-base font-extrabold drop-shadow-sm">
+                {profile?.displayName || profile?.referralCode || 'সদস্য'}
+              </p>
+              <p className="font-mono-num mt-1 text-2xl font-black tracking-tight drop-shadow-sm">
+                ৳ {(profile?.demoBalance ?? 0).toFixed(2)}
+              </p>
+            </div>
+          </div>
+
+          {/* Smooth bottom wave */}
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 1440 120"
+            preserveAspectRatio="none"
+            className="pointer-events-none absolute bottom-0 left-0 h-10 w-full fill-[#F1F5F9]"
+          >
+            <path d="M0,64 C240,120 480,0 720,64 C960,128 1200,16 1440,72 L1440,120 L0,120 Z" />
+          </svg>
+        </section>
+
+        {/* Ticket Cards List */}
+        <div className="flex-1 space-y-3.5 px-3 py-4 pb-24">
+          {showClaimHistory ? (
+            <section className="space-y-2.5 rounded-2xl bg-white p-4 shadow-sm">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-black text-slate-900">দাবির ইতিহাস</h2>
+                <button
+                  type="button"
+                  onClick={() => setShowClaimHistory(false)}
+                  className="text-xs font-bold text-[#0284C7]"
+                >
+                  বোনাস দেখুন
+                </button>
+              </div>
+              {claimedRewards.length === 0 ? (
+                <p className="py-6 text-center text-xs font-medium text-slate-500">
+                  এখনো কোনো পুরস্কার দাবি করা হয়নি।
+                </p>
+              ) : (
+                claimedRewards.map((entry) => (
+                  <div
+                    key={entry.rewardId}
+                    className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50 px-3 py-2.5"
+                  >
+                    <div>
+                      <p className="text-xs font-bold text-slate-900">{entry.title}</p>
+                      <p className="text-[10px] text-slate-500">
+                        {new Date(entry.createdAtIso).toLocaleDateString('bn-BD')}
+                      </p>
+                    </div>
+                    <span className="font-mono-num text-xs font-black text-emerald-600">
+                      +৳ {Number(entry.amount).toFixed(2)}
+                    </span>
+                  </div>
+                ))
+              )}
+            </section>
+          ) : (
+            rewardDays.map((item) => {
+              const countdown = formatRewardCountdown(item.msRemaining);
+              const isClaimable = item.status === 'claimable';
+              const isClaimed = item.status === 'claimed';
+
+              return (
+                <article
+                  key={item.rewardId}
+                  className="relative flex overflow-hidden rounded-2xl border border-sky-100 bg-gradient-to-r from-[#EBF8FF] via-[#F2FAFF] to-white shadow-[0_6px_18px_rgba(2,132,199,0.08)]"
+                >
+                  {/* Decorative light bubbles inside ticket */}
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute left-[46%] top-0 h-14 w-14 -translate-y-1/2 rounded-full border-[5px] border-sky-200/60"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute bottom-1 right-[28%] h-5 w-5 rounded-full bg-sky-200/50"
+                  />
+
+                  {/* Left content area (blue date badge + title/prize/description) */}
+                  <div className="relative z-10 flex flex-1 items-center gap-3 p-3.5">
+                    <div className="flex h-[84px] w-[96px] shrink-0 flex-col items-center justify-center rounded-xl bg-gradient-to-b from-[#06B6F4] to-[#0099EC] px-2 text-center text-white shadow-sm">
+                      <span className="text-[12px] font-bold">বোনাস</span>
+                      <span className="font-mono-num mt-1 text-[11px] font-semibold tracking-tight opacity-95">
+                        {item.targetDateDisplay}
+                      </span>
+                    </div>
+
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <h3 className="text-[14px] font-bold leading-snug text-slate-600">
+                        {item.labelBn}
+                      </h3>
+                      <p className="font-mono-num text-[13px] font-semibold text-slate-500">
+                        পুরস্কার : ৳ {item.amount.toFixed(2)}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setInfoModalItem(item)}
+                        className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-[11px] font-semibold text-slate-500 shadow-sm hover:border-sky-300 hover:text-sky-600"
+                      >
+                        বর্ণনা
+                        <Info className="h-3.5 w-3.5 fill-slate-400 text-white" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Right Divider + Countdown + Green "দাবি" Button */}
+                  <div className="relative z-10 flex w-[108px] shrink-0 flex-col items-center justify-between border-l border-dashed border-sky-200 bg-white/95 px-2 py-3 text-center">
+                    <span className="text-[11px] font-semibold text-slate-400">নির্ধারিত তারিখ</span>
+
+                    {isClaimed ? (
+                      <div className="my-1.5 flex flex-col items-center text-emerald-600">
+                        <CheckCircle2 className="h-6 w-6" />
+                        <span className="mt-0.5 text-[11px] font-bold">সম্পন্ন</span>
+                      </div>
+                    ) : isClaimable ? (
+                      <div className="my-1 text-emerald-600">
+                        <p className="text-sm font-black">আজ প্রস্তুত!</p>
+                        <p className="font-mono-num text-[11px] font-bold">00:00:00</p>
+                      </div>
+                    ) : (
+                      <div className="my-0.5">
+                        <p className="text-slate-600">
+                          <span className="font-mono-num text-xl font-extrabold text-slate-700">
+                            {countdown.days}
+                          </span>
+                          <span className="ml-0.5 text-[11px] font-bold text-slate-500">দিন</span>
+                        </p>
+                        <p className="font-mono-num text-[12px] font-bold text-slate-600">
+                          {countdown.hhMmSs}
+                        </p>
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      disabled={busyId === item.rewardId || isClaimed}
+                      onClick={() => void handleClaimDay(item)}
+                      className={`min-h-[34px] w-full rounded-full px-3 text-xs font-extrabold text-white shadow transition-transform active:scale-95 ${
+                        isClaimed
+                          ? 'bg-slate-300 text-slate-600 shadow-none'
+                          : isClaimable
+                            ? 'bg-gradient-to-b from-[#34D300] to-[#16A300] ring-2 ring-lime-300'
+                            : 'bg-gradient-to-b from-[#34D300] to-[#1DA800]'
+                      }`}
+                    >
+                      {busyId === item.rewardId
+                        ? 'অপেক্ষা...'
+                        : isClaimed
+                          ? 'নেওয়া হয়েছে'
+                          : 'দাবি'}
+                    </button>
+                  </div>
+                </article>
+              );
+            })
+          )}
+        </div>
+
+        {/* Floating Live Chat Button matching Screenshot */}
+        <button
+          type="button"
+          onClick={onOpenSupport}
+          aria-label="লাইভ সাপোর্ট"
+          className="fixed bottom-6 right-5 z-40 flex h-12 w-12 items-center justify-center rounded-full border-2 border-white bg-[#2580E8] text-white shadow-xl transition-transform active:scale-95"
+        >
+          <MessageCircle className="h-6 w-6 fill-white text-[#2580E8]" />
+        </button>
+
+        {/* Description Modal ("বর্ণনা ℹ") */}
+        {infoModalItem && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+            onClick={() => setInfoModalItem(null)}
+          >
+            <div
+              className="w-full max-w-[340px] space-y-3 rounded-2xl bg-white p-5 text-slate-900 shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <p className="text-xs font-bold text-[#0284C7]">
+                    তারিখ: {infoModalItem.targetDateDisplay}
+                  </p>
+                  <h3 className="text-base font-black text-slate-900">{infoModalItem.labelBn}</h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setInfoModalItem(null)}
+                  className="rounded-full p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+              <p className="rounded-xl bg-sky-50 px-3 py-2 text-xs font-bold text-sky-900">
+                পুরস্কারের পরিমাণ: ৳ {infoModalItem.amount.toFixed(2)}
+              </p>
+              <p className="text-xs leading-relaxed text-slate-600">
+                {infoModalItem.descriptionBn}
+              </p>
+              <button
+                type="button"
+                onClick={() => setInfoModalItem(null)}
+                className="w-full rounded-full bg-[#0284C7] py-2.5 text-xs font-bold text-white"
+              >
+                ঠিক আছে
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  /* ───────────── Main "আমার পুরস্কার" Hub ───────────── */
   return (
     <div className="-mx-3 -mt-4 min-h-[86vh] bg-[#F4F5F7] pb-10 text-slate-900 sm:-mx-5">
-      {/* Coral-Orange Gradient Header matching attached reference */}
+      {/* Coral-Orange Gradient Header */}
       <div className="relative overflow-hidden bg-gradient-to-br from-[#F43F5E] via-[#FB7185] to-[#F97316] px-4 pb-20 pt-3 text-white">
         <span
           aria-hidden="true"
@@ -96,7 +389,7 @@ export function MyRewardsPage({
         </div>
       </div>
 
-      {/* Frosted Member Summary Card overlapping header */}
+      {/* Member Summary Card */}
       <div className="relative z-10 -mt-14 space-y-4 px-4">
         <section className="rounded-3xl border border-white/80 bg-gradient-to-br from-[#E2E8F0] via-[#F1F5F9] to-[#E2E8F0] p-4 shadow-[0_10px_30px_rgba(15,23,42,0.14)]">
           <div className="flex items-center gap-3">
@@ -166,14 +459,12 @@ export function MyRewardsPage({
           </div>
         </section>
 
-        {/* 3 Vibrant Gradient Tiles matching attached reference */}
+        {/* 4 Vibrant Gradient Action Tiles */}
         <div className="grid grid-cols-2 gap-3">
           <button
             type="button"
-            onClick={() => setActivePanel('claim')}
-            className={`relative flex min-h-[124px] flex-col items-center justify-center gap-2 overflow-hidden rounded-2xl bg-gradient-to-br from-[#34D399] via-[#10B981] to-[#059669] p-4 text-white shadow-lg transition-transform active:scale-[0.98] ${
-              activePanel === 'claim' ? 'ring-2 ring-emerald-700 ring-offset-2' : ''
-            }`}
+            onClick={() => setViewMode('claim')}
+            className="relative flex min-h-[124px] flex-col items-center justify-center gap-2 overflow-hidden rounded-2xl bg-gradient-to-br from-[#34D399] via-[#10B981] to-[#059669] p-4 text-white shadow-lg transition-transform active:scale-[0.98]"
           >
             {claimableCount > 0 && (
               <span className="absolute right-2 top-2 rounded-full bg-rose-500 px-2 py-0.5 text-[9px] font-black text-white shadow">
@@ -188,9 +479,9 @@ export function MyRewardsPage({
 
           <button
             type="button"
-            onClick={() => setActivePanel('rescue')}
+            onClick={() => setShowRescuePanel((prev) => !prev)}
             className={`flex min-h-[124px] flex-col items-center justify-center gap-2 rounded-2xl bg-gradient-to-br from-[#FBBF24] via-[#F59E0B] to-[#EA580C] p-4 text-white shadow-lg transition-transform active:scale-[0.98] ${
-              activePanel === 'rescue' ? 'ring-2 ring-amber-700 ring-offset-2' : ''
+              showRescuePanel ? 'ring-2 ring-amber-700 ring-offset-2' : ''
             }`}
           >
             <span className="flex h-12 w-12 items-center justify-center rounded-full bg-white text-amber-500 shadow">
@@ -230,72 +521,8 @@ export function MyRewardsPage({
           </button>
         </div>
 
-        {/* 8 / 18 / 28 Reward Day Claim Panel */}
-        {activePanel === 'claim' ? (
-          <section className="space-y-3 rounded-3xl border border-emerald-200 bg-white p-4 shadow-sm">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Calendar className="h-4.5 w-4.5 text-emerald-600" />
-                <h2 className="text-sm font-black text-slate-900">
-                  মাসিক পুরস্কার দিবস (৮ / ১৮ / ২৮)
-                </h2>
-              </div>
-              <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700">
-                প্রতি মাসে ৩ বার
-              </span>
-            </div>
-
-            <p className="text-[11px] text-slate-600">
-              প্রতি মাসের ৮, ১৮ এবং ২৮ তারিখে এখানে এসে আপনার বিশেষ ভার্চুয়াল বোনাস এক ক্লিকে দাবি করুন।
-            </p>
-
-            <div className="space-y-2.5">
-              {rewardDays.map((item) => {
-                const isReady = item.status === 'claimable';
-                const isClaimed = item.status === 'claimed';
-                return (
-                  <div
-                    key={item.rewardId}
-                    className={`flex items-center justify-between gap-3 rounded-2xl border p-3 ${
-                      isReady
-                        ? 'border-emerald-400 bg-emerald-50'
-                        : isClaimed
-                          ? 'border-slate-200 bg-slate-50'
-                          : 'border-amber-200 bg-amber-50/50'
-                    }`}
-                  >
-                    <div>
-                      <p className="text-xs font-black text-slate-900">{item.labelBn}</p>
-                      <p className="font-mono-num text-sm font-black text-emerald-700">
-                        বোনাস: {formatBdt(item.amount, false)}
-                      </p>
-                    </div>
-                    {isClaimed ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-slate-200 px-3 py-1.5 text-[11px] font-bold text-slate-700">
-                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                        নেওয়া হয়েছে
-                      </span>
-                    ) : isReady ? (
-                      <button
-                        type="button"
-                        disabled={busyId === item.rewardId}
-                        onClick={() => void handleClaimDay(item)}
-                        className="rounded-full bg-gradient-to-r from-[#10B981] to-[#059669] px-4 py-2 text-xs font-black text-white shadow disabled:opacity-60"
-                      >
-                        {busyId === item.rewardId ? 'অপেক্ষা...' : 'দাবি করুন'}
-                      </button>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-3 py-1.5 text-[10px] font-bold text-amber-800">
-                        <Clock className="h-3.5 w-3.5" />
-                        আর {item.daysLeft} দিন
-                      </span>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-        ) : (
+        {/* Optional Rescue Fund Panel */}
+        {showRescuePanel && (
           <section className="space-y-3 rounded-3xl border border-amber-200 bg-white p-4 shadow-sm">
             <div className="flex items-center gap-2">
               <Coins className="h-4.5 w-4.5 text-amber-600" />

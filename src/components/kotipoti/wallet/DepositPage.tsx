@@ -1,16 +1,15 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Check,
+  ChevronDown,
   ChevronLeft,
-  ChevronRight,
+  ChevronUp,
+  ClipboardCheck,
   Copy,
-  FileText,
-  Flame,
   Gift,
-  Headphones,
 } from 'lucide-react';
 import { useKotipoti } from '../../../context/KotipotiContext';
-import { PRESET_AMOUNTS, WALLET_METHODS } from '../../../data/kotipotiData';
+import { WALLET_METHODS } from '../../../data/kotipotiData';
 import {
   calculateBonusAndTurnover,
   getWalletTypeInfo,
@@ -24,23 +23,27 @@ interface DepositPageProps {
   onOpenSupport: () => void;
 }
 
-const CHANNELS = [
-  { id: 'ch-62', label: 'চ্যানেল - 62', note: 'দ্রুত ভেরিফিকেশন' },
-  { id: 'ch-01', label: 'চ্যানেল - 01', note: 'স্ট্যান্ডার্ড' },
-  { id: 'ch-39', label: 'চ্যানেল - 39', note: 'বিকল্প লাইন' },
+const DEPOSIT_PRESETS = [100, 200, 500, 1000, 3000, 5000, 10000, 20000];
+
+const PAYMENT_CHANNELS = [
+  { id: 'bdt-1', label: 'BDT', sub: 'দ্রুত লাইন ১' },
+  { id: 'bdt-2', label: 'BDT', sub: 'দ্রুত লাইন ২' },
+  { id: 'bdt-3', label: 'BDT', sub: 'দ্রুত লাইন ৩' },
+  { id: 'bdt-4', label: 'BDT', sub: 'বিকল্প লাইন ৪' },
+  { id: 'bdt-5', label: 'BDT', sub: 'বিকল্প লাইন ৫' },
+  { id: 'bdt-6', label: 'BDT', sub: 'বিকল্প লাইন ৬' },
 ];
 
 export function DepositPage({
   onBack,
   onOpenRecords,
-  onOpenWithdraw,
-  onOpenSupport,
 }: DepositPageProps) {
   const { profile, appSettings, submitDepositRequest, showToast } = useKotipoti();
   const [step, setStep] = useState<'select' | 'voucher'>('select');
-  const [methodId, setMethodId] = useState<'bkash' | 'nagad' | 'rocket' | 'upay'>('bkash');
-  const [channelId, setChannelId] = useState<string>('ch-62');
-  const [amountInput, setAmountInput] = useState<string>('300');
+  const [methodId, setMethodId] = useState<'nagad' | 'bkash' | 'rocket' | 'upay'>('nagad');
+  const [channelId, setChannelId] = useState<string>('bdt-1');
+  const [amountInput, setAmountInput] = useState<string>('');
+  const [showBonusDrawer, setShowBonusDrawer] = useState<boolean>(false);
   const [wantsBonus, setWantsBonus] = useState<boolean>(false);
   const [trxId, setTrxId] = useState<string>('');
   const [voucherLang, setVoucherLang] = useState<'bn' | 'en'>('bn');
@@ -48,7 +51,18 @@ export function DepositPage({
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const orderedMethods = useMemo(() => {
+    // Match reference order: Nagad first, then bKash, Rocket, Upay
+    const order: ('nagad' | 'bkash' | 'rocket' | 'upay')[] = ['nagad', 'bkash', 'rocket', 'upay'];
+    return order
+      .map((id) => WALLET_METHODS.find((m) => m.id === id))
+      .filter((m): m is (typeof WALLET_METHODS)[number] => Boolean(m));
+  }, []);
+
   const parsedAmount = sanitizeDemoAmount(amountInput);
+  const isAmountValid =
+    parsedAmount >= appSettings.minDeposit && parsedAmount <= appSettings.maxDeposit;
+
   const canUseBonus =
     !profile?.hasUsedFirstDepositBonus && appSettings.firstDepositBonusPercent > 0;
   const bonusCalc = calculateBonusAndTurnover({
@@ -58,7 +72,17 @@ export function DepositPage({
     turnoverMultiplier: appSettings.turnoverMultiplier,
     alreadyUsed: Boolean(profile?.hasUsedFirstDepositBonus),
   });
+
   const methodObj = WALLET_METHODS.find((m) => m.id === methodId) ?? WALLET_METHODS[0];
+  const getMethodType = (id: 'bkash' | 'nagad' | 'rocket' | 'upay') =>
+    id === 'bkash'
+      ? appSettings.bkashType
+      : id === 'nagad'
+        ? appSettings.nagadType
+        : id === 'rocket'
+          ? appSettings.rocketType
+          : appSettings.upayType;
+
   const channelNumber =
     methodId === 'bkash'
       ? appSettings.bkashNumber
@@ -67,15 +91,13 @@ export function DepositPage({
         : methodId === 'rocket'
           ? appSettings.rocketNumber
           : appSettings.upayNumber;
-  const channelType =
-    methodId === 'bkash'
-      ? appSettings.bkashType
-      : methodId === 'nagad'
-        ? appSettings.nagadType
-        : methodId === 'rocket'
-          ? appSettings.rocketType
-          : appSettings.upayType;
-  const typeInfo = getWalletTypeInfo(methodObj.name, channelType);
+
+  const typeInfo = getWalletTypeInfo(methodObj.name, getMethodType(methodId));
+  const selectedModeTitle = `${typeInfo.actionEn} ${methodObj.name}`;
+
+  const visiblePresets = DEPOSIT_PRESETS.filter(
+    (amt) => amt >= appSettings.minDeposit && amt <= Math.max(appSettings.maxDeposit, 20000),
+  );
 
   async function handleCopy() {
     try {
@@ -88,11 +110,11 @@ export function DepositPage({
     }
   }
 
-  function handleGoToVoucher() {
+  function handleNext() {
     setErrorMsg(null);
-    if (parsedAmount < appSettings.minDeposit || parsedAmount > appSettings.maxDeposit) {
+    if (!isAmountValid) {
       setErrorMsg(
-        `পরিমাণ ৳ ${appSettings.minDeposit} থেকে ৳ ${appSettings.maxDeposit.toLocaleString('en-IN')} এর মধ্যে হতে হবে।`,
+        `পরিমাণ ৳ ${appSettings.minDeposit.toLocaleString('en-IN')} থেকে ৳ ${appSettings.maxDeposit.toLocaleString('en-IN')} এর মধ্যে হতে হবে।`,
       );
       return;
     }
@@ -123,11 +145,12 @@ export function DepositPage({
       return;
     }
     setTrxId('');
+    setAmountInput('');
     setStep('select');
     onOpenRecords();
   }
 
-  /* ───────────── Step 2: Voucher / TrxID Page (matching reference PAY SERVICE photos) ───────────── */
+  /* ───────────── Step 2: Payment Number & TrxID Voucher ───────────── */
   if (step === 'voucher') {
     const isBn = voucherLang === 'bn';
     const providerBg =
@@ -140,66 +163,64 @@ export function DepositPage({
             : 'bg-[#0066B3]';
 
     return (
-      <div className="min-h-screen bg-[#FFFFFF] text-slate-900">
-        {/* Deep Emerald Green Top Bar */}
-        <header className="bg-[#0B663A] px-4 py-4 text-white shadow-md">
-          <div className="flex items-start justify-between gap-2">
-            <div className="space-y-1">
-              <p className="font-mono-num text-2xl font-extrabold tracking-tight">
-                BDT {parsedAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-              </p>
-              <p className="text-xs font-medium text-emerald-100">
-                {bonusCalc.bonusAmount > 0
-                  ? isBn
-                    ? `বোনাস: +৳ ${bonusCalc.bonusAmount.toLocaleString('en-IN')} · মোট পাবেন: ৳ ${bonusCalc.totalCredit.toLocaleString('en-IN')}`
-                    : `Bonus: +৳ ${bonusCalc.bonusAmount.toLocaleString('en-IN')} · Total: ৳ ${bonusCalc.totalCredit.toLocaleString('en-IN')}`
-                  : isBn
-                    ? 'কম বা বেশি পরিমাণ লিখবেন না'
-                    : 'Enter the exact requested amount'}
-              </p>
-            </div>
+      <div className="min-h-screen bg-white text-slate-900">
+        <header className="sticky top-0 z-30 flex items-center justify-between bg-[#0B663A] px-4 py-3.5 text-white shadow-md">
+          <div className="space-y-0.5">
+            <p className="font-mono-num text-2xl font-extrabold tracking-tight">
+              BDT{' '}
+              {parsedAmount.toLocaleString('en-IN', {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+              })}
+            </p>
+            <p className="text-xs font-medium text-emerald-100">
+              {bonusCalc.bonusAmount > 0
+                ? isBn
+                  ? `বোনাস: +৳ ${bonusCalc.bonusAmount.toLocaleString('en-IN')} · মোট পাবেন: ৳ ${bonusCalc.totalCredit.toLocaleString('en-IN')}`
+                  : `Bonus: +৳ ${bonusCalc.bonusAmount.toLocaleString('en-IN')} · Total: ৳ ${bonusCalc.totalCredit.toLocaleString('en-IN')}`
+                : isBn
+                  ? 'কম বা বেশি পরিমাণ লিখবেন না'
+                  : 'Enter the exact requested amount'}
+            </p>
+          </div>
 
-            <div className="flex flex-col items-end gap-2">
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setStep('select')}
-                  className="rounded-full border border-white/30 bg-white/15 px-3 py-1 text-[11px] font-bold text-white"
-                >
-                  {isBn ? 'বাতিল করুন' : 'Cancel'}
-                </button>
-              </div>
-              <div className="inline-flex overflow-hidden rounded-full border border-white/40 bg-white/15 text-[10px] font-bold">
-                <button
-                  type="button"
-                  onClick={() => setVoucherLang('en')}
-                  className={`px-2.5 py-0.5 ${!isBn ? 'bg-white text-[#0B663A]' : 'text-white'}`}
-                >
-                  EN
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setVoucherLang('bn')}
-                  className={`px-2.5 py-0.5 ${isBn ? 'bg-white text-[#0B663A]' : 'text-white'}`}
-                >
-                  বাং
-                </button>
-              </div>
+          <div className="flex flex-col items-end gap-2">
+            <button
+              type="button"
+              onClick={() => setStep('select')}
+              className="rounded-full border border-white/35 bg-white/15 px-3 py-1 text-[11px] font-bold text-white"
+            >
+              {isBn ? 'বাতিল করুন' : 'Cancel'}
+            </button>
+            <div className="inline-flex overflow-hidden rounded-full border border-white/40 bg-white/15 text-[10px] font-bold">
+              <button
+                type="button"
+                onClick={() => setVoucherLang('en')}
+                className={`px-2.5 py-0.5 ${!isBn ? 'bg-white text-[#0B663A]' : 'text-white'}`}
+              >
+                EN
+              </button>
+              <button
+                type="button"
+                onClick={() => setVoucherLang('bn')}
+                className={`px-2.5 py-0.5 ${isBn ? 'bg-white text-[#0B663A]' : 'text-white'}`}
+              >
+                বাং
+              </button>
             </div>
           </div>
         </header>
 
-        {/* Body */}
         <div className="mx-auto max-w-[460px] space-y-5 px-4 py-5">
-          {/* Red Warning Line */}
           <p className="text-sm font-bold leading-relaxed text-[#E11D48]">
             {isBn
               ? `আপনি যদি টাকার পরিমাণ পরিবর্তন করেন (BDT ${parsedAmount.toLocaleString('en-IN')}), রিকোয়েস্টটি বাতিল হতে পারে।`
               : `If you change the amount (BDT ${parsedAmount.toLocaleString('en-IN')}), your request may be rejected.`}
           </p>
 
-          {/* Colored Provider Banner Card */}
-          <div className={`flex items-center gap-3.5 rounded-xl px-4 py-3.5 text-white shadow-md ${providerBg}`}>
+          <div
+            className={`flex items-center gap-3.5 rounded-xl px-4 py-3.5 text-white shadow-md ${providerBg}`}
+          >
             <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-white p-1 shadow">
               {methodObj.badgeImg ? (
                 <img
@@ -218,12 +239,13 @@ export function DepositPage({
                 {methodObj.name} {isBn ? typeInfo.actionBn : typeInfo.actionEn}
               </p>
               <p className="text-[11px] font-semibold opacity-95">
-                {isBn ? `${typeInfo.labelBn} · অবশ্যই ${typeInfo.actionBn} করবেন` : `${typeInfo.labelEn} · Use ${typeInfo.actionEn}`}
+                {isBn
+                  ? `${typeInfo.labelBn} · অবশ্যই ${typeInfo.actionBn} করবেন`
+                  : `${typeInfo.labelEn} · Use ${typeInfo.actionEn}`}
               </p>
             </div>
           </div>
 
-          {/* Wallet No Section */}
           <div className="space-y-2">
             <p className="text-base font-extrabold text-slate-900">
               Wallet No<span className="text-[#E11D48]">*</span>
@@ -249,9 +271,11 @@ export function DepositPage({
             </div>
           </div>
 
-          {/* TrxID Field */}
           <div className="space-y-2">
-            <label htmlFor="voucher-trx-input" className="block text-sm font-extrabold text-slate-900">
+            <label
+              htmlFor="voucher-trx-input"
+              className="block text-sm font-extrabold text-slate-900"
+            >
               {isBn ? `${typeInfo.trxLabelBn} ` : `${typeInfo.trxLabelEn} `}
               <span className="text-[#E11D48]">{isBn ? '(প্রয়োজন)' : '(Required)'}</span>
             </label>
@@ -266,19 +290,17 @@ export function DepositPage({
             {errorMsg && <p className="text-xs font-bold text-[#E11D48]">{errorMsg}</p>}
           </div>
 
-          {/* Confirm Button */}
           <div className="pt-1 text-center">
             <button
               type="button"
               disabled={submitting}
               onClick={() => void handleConfirmVoucher()}
-              className="min-h-[46px] min-w-[160px] rounded-xl border border-slate-300 bg-white px-8 py-2.5 text-sm font-extrabold text-slate-800 shadow-sm transition-colors hover:border-[#0B663A] hover:bg-emerald-50 hover:text-[#0B663A] disabled:opacity-50"
+              className="min-h-[48px] w-full rounded-xl bg-gradient-to-r from-[#0B663A] to-[#059669] px-8 py-3 text-sm font-extrabold text-white shadow-md transition-transform active:scale-[0.98] disabled:opacity-50"
             >
-              {submitting ? (isBn ? 'জমা হচ্ছে...' : 'Submitting...') : isBn ? 'নিশ্চিত' : 'Confirm'}
+              {submitting ? (isBn ? 'জমা হচ্ছে...' : 'Submitting...') : isBn ? 'নিশ্চিত করুন' : 'Confirm'}
             </button>
           </div>
 
-          {/* Bottom Caution Note */}
           <div className="space-y-1 border-t border-slate-200 pt-4 text-xs leading-relaxed">
             <p className="font-extrabold text-slate-900">{isBn ? 'সতর্কতাঃ' : 'Notice:'}</p>
             <p className="font-semibold text-[#E11D48]">
@@ -286,187 +308,147 @@ export function DepositPage({
                 ? `সঠিক পরিমাণ (৳ ${parsedAmount.toLocaleString('en-IN')}) দিয়ে ${typeInfo.actionBn} করে TrxID সাবমিট করুন।`
                 : `Use ${typeInfo.actionEn} with the exact amount (BDT ${parsedAmount.toLocaleString('en-IN')}) and submit the TrxID.`}
             </p>
-            <p className="text-slate-500">
-              {isBn
-                ? 'লেনদেন আইডি জমা দেওয়ার পর অ্যাডমিন প্যানেল থেকে যাচাই করে ব্যালেন্স আপডেট করা হবে।'
-                : 'After submitting a reference ID, Admin can review and update virtual balance.'}
-            </p>
           </div>
         </div>
       </div>
     );
   }
 
-  /* ───────────── Step 1: Deposit Mode / Channel / Amount Page (matching Screenshot_220528) ───────────── */
+  /* ───────────── Step 1: Light Deposit Screen matching attached reference ───────────── */
   return (
-    <div className="min-h-screen bg-[#F4F5F7] pb-36 text-slate-900">
-      {/* Crisp Crimson Header */}
-      <header className="sticky top-0 z-30 flex h-14 items-center justify-between bg-[#D33626] px-3 text-white shadow">
+    <div className="min-h-screen bg-white pb-24 text-slate-900">
+      {/* Clean Light Top Header */}
+      <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-slate-100 bg-white px-3">
         <button
           type="button"
           onClick={onBack}
           aria-label="পিছনে যান"
-          className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-white/15"
+          className="flex h-10 w-10 items-center justify-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-700"
         >
-          <ChevronLeft className="h-6 w-6 text-[#FDE68A]" />
+          <ChevronLeft className="h-6 w-6" />
         </button>
 
-        <h1 className="text-base font-extrabold tracking-wide">জমা দিন</h1>
+        <h1 className="text-[17px] font-bold tracking-wide text-[#2580E8]">জমা দিন</h1>
 
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={onOpenRecords}
-            aria-label="জমা রেকর্ড"
-            className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-white/15"
-          >
-            <FileText className="h-5 w-5" />
-          </button>
-          <button
-            type="button"
-            onClick={onOpenSupport}
-            aria-label="সহায়তা"
-            className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-white/15"
-          >
-            <Headphones className="h-5 w-5" />
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={onOpenRecords}
+          aria-label="জমা রেকর্ড"
+          className="flex h-10 w-10 items-center justify-center rounded-full text-[#2580E8] hover:bg-sky-50"
+        >
+          <ClipboardCheck className="h-5 w-5" />
+        </button>
       </header>
 
-      <div className="mx-auto max-w-[480px] space-y-3 p-3">
-        {/* Card 1: আমানতের মোড (Method Grid with official Nagad & bKash logos) */}
-        <section className="rounded-2xl bg-white p-3.5 shadow-sm">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="flex items-center gap-2 text-sm font-extrabold text-slate-800">
-              <span className="h-2 w-2 rounded-full bg-[#D33626]" />
-              আমানতের মোড
-            </h2>
-            <button
-              type="button"
-              onClick={onOpenWithdraw}
-              className="inline-flex items-center gap-0.5 rounded-full border border-[#D33626]/30 bg-rose-50 px-2.5 py-0.5 text-[11px] font-bold text-[#D33626]"
-            >
-              উত্তোলন <ChevronRight className="h-3.5 w-3.5" />
-            </button>
-          </div>
+      <div className="mx-auto max-w-[480px] space-y-5 px-3.5 py-4">
+        {/* Section 1: আমানতের মোড */}
+        <section className="space-y-3">
+          <h2 className="flex items-center gap-2 text-[15px] font-bold text-slate-900">
+            <span className="h-2 w-2 rounded-full bg-[#F59E0B]" />
+            আমানতের মোড
+          </h2>
 
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-            {WALLET_METHODS.map((m) => {
+          <div className="grid grid-cols-4 gap-2">
+            {orderedMethods.map((m) => {
               const active = methodId === m.id;
+              const info = getWalletTypeInfo(m.name, getMethodType(m.id));
               return (
                 <button
                   key={m.id}
                   type="button"
                   onClick={() => setMethodId(m.id)}
-                  className={`flex min-h-[58px] items-center gap-2.5 rounded-xl border p-2.5 text-left transition-all ${
+                  className={`relative flex min-h-[106px] flex-col items-center justify-start gap-2 overflow-hidden rounded-lg border px-1.5 pb-2.5 pt-3 text-center transition-all ${
                     active
-                      ? 'border-[#D33626] bg-[#FFF5F5] shadow-[0_0_0_1px_rgba(211,54,38,0.2)]'
+                      ? 'border-[#E63946] bg-white shadow-[0_0_0_0.5px_#E63946]'
                       : 'border-slate-200 bg-white hover:border-slate-300'
                   }`}
                 >
-                  {m.badgeImg ? (
-                    <img
-                      src={m.badgeImg}
-                      alt={m.name}
-                      className="h-9 w-9 shrink-0 rounded-lg object-contain"
-                    />
-                  ) : (
+                  <div className="flex h-11 w-11 items-center justify-center overflow-hidden rounded-lg bg-slate-50 p-0.5">
+                    {m.badgeImg ? (
+                      <img
+                        src={m.badgeImg}
+                        alt={m.name}
+                        className="h-full w-full rounded-md object-contain"
+                      />
+                    ) : (
+                      <span
+                        className="flex h-full w-full items-center justify-center rounded-md text-xs font-black text-white"
+                        style={{ backgroundColor: m.accent }}
+                      >
+                        {m.name.slice(0, 2).toUpperCase()}
+                      </span>
+                    )}
+                  </div>
+
+                  <span
+                    className={`text-[11px] font-bold leading-tight ${
+                      active ? 'text-[#E63946]' : 'text-slate-700'
+                    }`}
+                  >
+                    {info.actionEn}
+                    <br />
+                    {m.name}
+                  </span>
+
+                  {/* Bottom-right red triangle check badge */}
+                  {active && (
                     <span
-                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-xs font-extrabold text-white"
-                      style={{ backgroundColor: m.accent }}
+                      aria-hidden="true"
+                      className="absolute bottom-0 right-0 h-5 w-5 bg-[#E63946]"
+                      style={{ clipPath: 'polygon(100% 0, 0 100%, 100% 100%)' }}
                     >
-                      {m.name.slice(0, 2).toUpperCase()}
+                      <Check className="absolute bottom-[1px] right-[1px] h-2.5 w-2.5 text-white stroke-[3]" />
                     </span>
                   )}
-                  <div className="min-w-0">
-                    <p className="truncate text-xs font-extrabold text-slate-800">{m.shortLabel}</p>
-                    <p className="truncate text-[10px] font-semibold text-rose-600">
-                      {getWalletTypeInfo(
-                        m.name,
-                        m.id === 'bkash'
-                          ? appSettings.bkashType
-                          : m.id === 'nagad'
-                            ? appSettings.nagadType
-                            : m.id === 'rocket'
-                              ? appSettings.rocketType
-                              : appSettings.upayType,
-                      ).actionBn}
-                    </p>
-                  </div>
                 </button>
               );
             })}
           </div>
         </section>
 
-        {/* Card 2: পেমেন্ট চ্যানেল */}
-        <section className="rounded-2xl bg-white p-3.5 shadow-sm">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="flex items-center gap-2 text-sm font-extrabold text-slate-800">
-              <span className="h-2 w-2 rounded-full bg-[#D33626]" />
-              পেমেন্ট চ্যানেল
-            </h2>
-            <span className="rounded-full border border-[#D33626]/25 bg-rose-50 px-2.5 py-0.5 text-[10px] font-bold text-[#D33626]">
-              ভার্চুয়াল রিকোয়েস্ট
-            </span>
-          </div>
+        {/* Section 2: পেমেন্ট চ্যানেল */}
+        <section className="space-y-3">
+          <h2 className="flex items-center gap-2 text-[15px] font-bold text-slate-900">
+            <span className="h-2 w-2 rounded-full bg-[#2DD4BF]" />
+            পেমেন্ট চ্যানেল
+          </h2>
 
-          <div className="grid grid-cols-3 gap-2">
-            {CHANNELS.map((ch) => {
+          <div className="grid grid-cols-3 gap-2.5">
+            {PAYMENT_CHANNELS.map((ch) => {
               const active = channelId === ch.id;
               return (
                 <button
                   key={ch.id}
                   type="button"
                   onClick={() => setChannelId(ch.id)}
-                  className={`rounded-xl border p-2.5 text-center transition-all ${
+                  title={ch.sub}
+                  className={`flex min-h-[54px] items-center justify-center rounded-lg border text-sm font-extrabold tracking-wide transition-all ${
                     active
-                      ? 'border-[#D33626] bg-[#FFF5F5]'
-                      : 'border-slate-200 bg-white hover:border-slate-300'
+                      ? 'border-[#E63946] bg-white text-[#E63946]'
+                      : 'border-slate-200 bg-white text-slate-800 hover:border-slate-300'
                   }`}
                 >
-                  <p className="flex items-center justify-center gap-1 text-[11px] font-extrabold text-slate-800">
-                    <Flame className="h-3.5 w-3.5 text-[#E11D48]" />
-                    {ch.label}
-                  </p>
-                  <p className="mt-1 truncate text-[9px] text-slate-500">
-                    ৳{appSettings.minDeposit} - ৳{appSettings.maxDeposit.toLocaleString('en-IN')}
-                  </p>
+                  {ch.label}
                 </button>
               );
             })}
           </div>
+
+          <div className="pt-1">
+            <p className="text-[15px] font-medium text-slate-800">{selectedModeTitle}</p>
+            <p className="mt-0.5 text-xs font-semibold text-[#E63946]">{typeInfo.instructionBn}</p>
+          </div>
         </section>
 
-        {/* Card 3: জমা পরিমাণ */}
-        <section className="space-y-3 rounded-2xl bg-white p-3.5 shadow-sm">
-          <h2 className="flex items-center gap-2 text-sm font-extrabold text-slate-800">
-            <span className="h-2 w-2 rounded-full bg-[#D33626]" />
+        {/* Section 3: জমা পরিমাণ */}
+        <section className="space-y-3">
+          <h2 className="flex items-center gap-2 text-[15px] font-bold text-slate-900">
+            <span className="h-2 w-2 rounded-full bg-[#F43F5E]" />
             জমা পরিমাণ
           </h2>
 
-          <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-[#FAFAFA] px-3.5 py-2.5 focus-within:border-[#D33626]">
-            <span className="text-base font-extrabold text-slate-600">৳</span>
-            <input
-              type="number"
-              min={appSettings.minDeposit}
-              max={appSettings.maxDeposit}
-              value={amountInput}
-              onChange={(e) => {
-                setAmountInput(e.target.value);
-                setErrorMsg(null);
-              }}
-              placeholder="পরিমাণ লিখুন"
-              className="font-mono-num w-full bg-transparent text-base font-bold text-slate-900 placeholder:text-slate-400 focus:outline-none"
-            />
-          </div>
-
-          <p className="text-xs font-medium text-slate-500">
-            সীমা: ৳ {appSettings.minDeposit.toLocaleString('en-IN')} - ৳ {appSettings.maxDeposit.toLocaleString('en-IN')}
-          </p>
-
-          <div className="grid grid-cols-4 gap-2">
-            {PRESET_AMOUNTS.map((amt) => {
+          <div className="grid grid-cols-5 gap-2">
+            {visiblePresets.map((amt) => {
               const active = parsedAmount === amt;
               return (
                 <button
@@ -476,10 +458,10 @@ export function DepositPage({
                     setAmountInput(String(amt));
                     setErrorMsg(null);
                   }}
-                  className={`font-mono-num min-h-[42px] rounded-xl border text-sm font-bold transition-all ${
+                  className={`font-mono-num flex min-h-[42px] items-center justify-center rounded-md border text-[13px] font-semibold transition-all ${
                     active
-                      ? 'border-[#D33626] bg-[#FFF5F5] text-[#D33626]'
-                      : 'border-slate-200 bg-white text-slate-800 hover:border-slate-300'
+                      ? 'border-[#E63946] bg-rose-50/70 text-[#E63946]'
+                      : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
                   }`}
                 >
                   {amt.toLocaleString('en-IN')}
@@ -488,115 +470,120 @@ export function DepositPage({
             })}
           </div>
 
-          {errorMsg && <p className="text-xs font-bold text-[#E11D48]">{errorMsg}</p>}
+          <div className="flex min-h-[48px] items-center gap-2.5 rounded-lg border border-slate-200 bg-[#F8FAFC] px-3.5 focus-within:border-[#2580E8] focus-within:bg-white">
+            <span className="text-base font-bold text-slate-700">৳</span>
+            <input
+              type="number"
+              inputMode="numeric"
+              min={appSettings.minDeposit}
+              max={appSettings.maxDeposit}
+              value={amountInput}
+              onChange={(e) => {
+                setAmountInput(e.target.value);
+                setErrorMsg(null);
+              }}
+              placeholder={`${appSettings.minDeposit} - ${appSettings.maxDeposit.toLocaleString('en-IN')}`}
+              className="font-mono-num w-full bg-transparent text-[15px] font-semibold text-slate-900 placeholder:text-slate-400 focus:outline-none"
+            />
+          </div>
+
+          {errorMsg && <p className="text-xs font-bold text-[#E63946]">{errorMsg}</p>}
+
+          {/* Centered Blue Chevron toggle for optional First Deposit Bonus */}
+          <div className="flex justify-center pt-1">
+            <button
+              type="button"
+              onClick={() => setShowBonusDrawer((prev) => !prev)}
+              aria-label="বোনাস অপশন দেখুন"
+              className="flex h-8 w-8 items-center justify-center rounded-full bg-[#2580E8] text-white shadow-sm transition-transform active:scale-95"
+            >
+              {showBonusDrawer ? (
+                <ChevronUp className="h-5 w-5" />
+              ) : (
+                <ChevronDown className="h-5 w-5" />
+              )}
+            </button>
+          </div>
+
+          {showBonusDrawer && (
+            <div className="space-y-3 rounded-xl border border-slate-200 bg-[#F8FAFC] p-3.5">
+              {canUseBonus ? (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="flex items-center gap-1.5 text-xs font-extrabold text-slate-900">
+                      <Gift className="h-4 w-4 text-[#E63946]" />
+                      প্রথম ডিপোজিট {appSettings.firstDepositBonusPercent}% বোনাস
+                    </p>
+                    <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                      ঐচ্ছিক
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setWantsBonus(true)}
+                      className={`rounded-lg border p-2.5 text-left transition-all ${
+                        wantsBonus
+                          ? 'border-[#0B663A] bg-emerald-50'
+                          : 'border-slate-200 bg-white'
+                      }`}
+                    >
+                      <p className="text-xs font-extrabold text-[#0B663A]">
+                        {appSettings.firstDepositBonusPercent}% বোনাস নিন
+                      </p>
+                      <p className="mt-0.5 text-[10px] text-slate-600">
+                        টার্নওভার: ডিপোজিট 1× + বোনাস {appSettings.turnoverMultiplier}×
+                      </p>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setWantsBonus(false)}
+                      className={`rounded-lg border p-2.5 text-left transition-all ${
+                        !wantsBonus
+                          ? 'border-[#E63946] bg-rose-50'
+                          : 'border-slate-200 bg-white'
+                      }`}
+                    >
+                      <p className="text-xs font-extrabold text-slate-900">বোনাস ছাড়া জমা</p>
+                      <p className="mt-0.5 text-[10px] text-slate-600">টার্নওভার: 1×</p>
+                    </button>
+                  </div>
+
+                  {wantsBonus && bonusCalc.bonusAmount > 0 && (
+                    <div className="rounded-lg border border-emerald-200 bg-white p-2.5 text-xs">
+                      <div className="flex justify-between">
+                        <span className="text-slate-600">বোনাসসহ মোট পাবেন:</span>
+                        <span className="font-mono-num font-extrabold text-[#0B663A]">
+                          ৳ {bonusCalc.totalCredit.toLocaleString('en-IN')}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div className="flex items-center justify-between text-xs text-slate-700">
+                  <span>নির্বাচিত নম্বর ({methodObj.name}):</span>
+                  <span className="font-mono-num font-bold text-slate-900">{channelNumber}</span>
+                </div>
+              )}
+            </div>
+          )}
         </section>
-
-        {/* Card 4: First Deposit 68% Bonus Opt-In / Opt-Out */}
-        {canUseBonus && (
-          <section className="space-y-2.5 rounded-2xl border border-amber-300 bg-gradient-to-br from-[#FFFBEB] via-white to-[#ECFDF5] p-3.5 shadow-sm">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="flex items-center gap-1.5 text-sm font-extrabold text-slate-900">
-                <Gift className="h-4 w-4 text-[#D33626]" />
-                প্রথম ডিপোজিট {appSettings.firstDepositBonusPercent}% বোনাস
-              </h2>
-              <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white">
-                ঐচ্ছিক
-              </span>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setWantsBonus(true)}
-                className={`rounded-xl border p-2.5 text-left transition-all ${
-                  wantsBonus
-                    ? 'border-[#0B663A] bg-emerald-50 ring-1 ring-[#0B663A]/30'
-                    : 'border-slate-200 bg-white'
-                }`}
-              >
-                <p className="text-xs font-extrabold text-[#0B663A]">
-                  {appSettings.firstDepositBonusPercent}% বোনাস নিন
-                </p>
-                <p className="mt-0.5 text-[10px] text-slate-600">
-                  টার্নওভার: ডিপোজিট 1× + বোনাসের {appSettings.turnoverMultiplier}×
-                </p>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setWantsBonus(false)}
-                className={`rounded-xl border p-2.5 text-left transition-all ${
-                  !wantsBonus
-                    ? 'border-[#D33626] bg-rose-50 ring-1 ring-[#D33626]/25'
-                    : 'border-slate-200 bg-white'
-                }`}
-              >
-                <p className="text-xs font-extrabold text-slate-900">বোনাস ছাড়া জমা</p>
-                <p className="mt-0.5 text-[10px] text-slate-600">টার্নওভার: 1× (ডিপোজিট সমপরিমাণ)</p>
-              </button>
-            </div>
-
-            {wantsBonus && bonusCalc.bonusAmount > 0 ? (
-              <div className="space-y-1 rounded-xl border border-emerald-200 bg-white/90 p-2.5 text-xs">
-                <div className="flex justify-between">
-                  <span className="text-slate-600">ডিপোজিট:</span>
-                  <span className="font-mono-num font-bold text-slate-900">৳ {parsedAmount.toLocaleString('en-IN')}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-600">বোনাস ({appSettings.firstDepositBonusPercent}%):</span>
-                  <span className="font-mono-num font-bold text-emerald-700">+৳ {bonusCalc.bonusAmount.toLocaleString('en-IN')}</span>
-                </div>
-                <div className="flex justify-between border-t border-slate-100 pt-1">
-                  <span className="font-bold text-slate-800">মোট পাবেন:</span>
-                  <span className="font-mono-num font-extrabold text-[#0B663A]">৳ {bonusCalc.totalCredit.toLocaleString('en-IN')}</span>
-                </div>
-                <p className="mt-1 rounded-lg bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-900">
-                  শর্ত: মোট ৳ {bonusCalc.turnoverAdded.toLocaleString('en-IN')} টাকার গেম খেলার পর উত্তোলন করা যাবে (ডিপোজিট 1× + বোনাস {appSettings.turnoverMultiplier}×)।
-                </p>
-              </div>
-            ) : (
-              <p className="text-[11px] leading-relaxed text-slate-600">
-                সাধারণ ডিপোজিটে যত টাকা জমা করবেন (৳ {parsedAmount.toLocaleString('en-IN')}), ঠিক তত টাকার (1×) গেম খেললেই উত্তোলন করতে পারবেন।
-              </p>
-            )}
-          </section>
-        )}
-
-        <p className="px-2 text-center text-[11px] leading-relaxed text-slate-500">
-          দ্রষ্টব্য: এটি অ্যাডমিন-ভেরিফাইড ভার্চুয়াল পয়েন্টস রিকোয়েস্ট সিস্টেম। কোনো বাস্তব অর্থ লেনদেন হয় না।
-        </p>
       </div>
 
-      {/* Sticky Bottom Summary & Confirm Bar */}
-      <div className="fixed bottom-0 left-1/2 z-30 w-full max-w-[480px] -translate-x-1/2 border-t border-slate-200 bg-white px-4 py-3 shadow-[0_-6px_24px_rgba(0,0,0,0.08)]">
-        <div className="mb-2.5 grid grid-cols-3 items-center text-center text-xs">
-          <div className="border-r border-slate-200">
-            <p className="text-[10px] text-slate-500">জমা দিন</p>
-            <p className="font-mono-num font-extrabold text-slate-900">
-              ৳ {parsedAmount.toLocaleString('en-IN')}
-            </p>
-          </div>
-          <div className="border-r border-slate-200">
-            <p className="text-[10px] text-slate-500">পান{bonusCalc.bonusAmount > 0 ? ' (বোনাসসহ)' : ''}</p>
-            <p className="font-mono-num font-extrabold text-[#0B663A]">
-              ৳ {bonusCalc.totalCredit.toLocaleString('en-IN')}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onOpenRecords}
-            className="inline-flex items-center justify-center gap-0.5 text-xs font-bold text-[#D33626]"
-          >
-            বিস্তারিত <ChevronRight className="h-3.5 w-3.5" />
-          </button>
-        </div>
-
+      {/* Full-Width Sticky Bottom "পরবর্তী" Button matching Screenshot */}
+      <div className="fixed bottom-0 left-1/2 z-30 w-full max-w-[480px] -translate-x-1/2">
         <button
           type="button"
-          onClick={handleGoToVoucher}
-          className="min-h-[46px] w-full rounded-full bg-gradient-to-r from-[#FF7B8E] via-[#F2506A] to-[#D33626] text-sm font-extrabold text-white shadow-md transition-transform active:scale-[0.98]"
+          onClick={handleNext}
+          className={`min-h-[54px] w-full text-[16px] font-bold tracking-wide transition-colors ${
+            isAmountValid
+              ? 'bg-gradient-to-r from-[#2580E8] to-[#1D6FD1] text-white active:opacity-90'
+              : 'bg-[#C4C4C4] text-white'
+          }`}
         >
-          ডিপোজিট নিশ্চিত করুন
+          পরবর্তী
         </button>
       </div>
     </div>

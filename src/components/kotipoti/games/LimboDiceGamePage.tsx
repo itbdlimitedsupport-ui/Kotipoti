@@ -6,6 +6,11 @@ import {
   rollTargetDice,
   shootPenalty,
 } from '../../../utils/arcadeEngines';
+import {
+  drawControlledOutcome,
+  resolveEffectiveWinRate,
+  shouldPlayerWin,
+} from '../../../utils/gameWinRate';
 import { formatBdt } from '../../../utils/kotipotiFormat';
 import { ChipSelector, GameHistoryList, GamePageShell } from './GamePageShell';
 
@@ -20,7 +25,7 @@ export function LimboDiceGamePage({
   onBackHome: () => void;
   onOpenWallet: () => void;
 }) {
-  const { placeVirtualPlay, showToast } = useKotipoti();
+  const { appSettings, placeVirtualPlay, showToast } = useKotipoti();
   const [stake, setStake] = useState(50);
   const [diceTarget, setDiceTarget] = useState(50);
   const [diceMode, setDiceMode] = useState<'under' | 'over'>('under');
@@ -54,7 +59,13 @@ export function LimboDiceGamePage({
   };
 
   async function handleDice() {
-    const res = rollTargetDice(diceTarget, diceMode);
+    const winRate = resolveEffectiveWinRate(appSettings, variant);
+    const res = drawControlledOutcome({
+      winRatePct: winRate,
+      draw: () => rollTargetDice(diceTarget, diceMode),
+      isWin: (r) => r.won,
+      maxAttempts: 80,
+    });
     const payout = res.won ? Math.round(stake * res.multiplier) : 0;
     const check = await placeVirtualPlay({
       gameId: variant,
@@ -73,7 +84,13 @@ export function LimboDiceGamePage({
 
   async function handleLimbo() {
     const target = Math.max(1.1, Math.min(50, limboTarget));
-    const res = rollLimboShot(target);
+    const winRate = resolveEffectiveWinRate(appSettings, variant);
+    const res = drawControlledOutcome({
+      winRatePct: winRate,
+      draw: () => rollLimboShot(target),
+      isWin: (r) => r.won,
+      maxAttempts: 80,
+    });
     const payout = res.won ? Math.round(stake * target) : 0;
     const check = await placeVirtualPlay({
       gameId: variant,
@@ -98,7 +115,7 @@ export function LimboDiceGamePage({
       setLastWon(null);
       return;
     }
-    const safe = Math.random() < 0.66;
+    const safe = shouldPlayerWin(resolveEffectiveWinRate(appSettings, variant));
     if (!safe) {
       setTowerActive(false);
       setLastWon(false);
@@ -139,7 +156,13 @@ export function LimboDiceGamePage({
   }
 
   async function handlePenalty(side: 'left' | 'center' | 'right') {
-    const res = shootPenalty(side);
+    const winRate = resolveEffectiveWinRate(appSettings, variant);
+    const res = drawControlledOutcome({
+      winRatePct: winRate,
+      draw: () => shootPenalty(side),
+      isWin: (r) => r.goal,
+      maxAttempts: 40,
+    });
     const payout = res.goal ? Math.round(stake * 1.48) : 0;
     const check = await placeVirtualPlay({
       gameId: variant,

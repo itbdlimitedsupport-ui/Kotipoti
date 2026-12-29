@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Minus, Plus, RefreshCw } from 'lucide-react';
 import { useKotipoti } from '../../../context/KotipotiContext';
-import { generateCrashPoint } from '../../../utils/gameEngines';
 import { formatBdt } from '../../../utils/kotipotiFormat';
+import {
+  generateControlledCrashPoint,
+  nextCrashMultiplierTick,
+  resolveEffectiveWinRate,
+} from '../../../utils/gameWinRate';
 
 type CrashPhase = 'waiting' | 'flying' | 'crashed';
 
@@ -40,7 +44,7 @@ export function CrashGamePage({
   const accentHex = isVipBlue ? '#3B82F6' : '#E50539';
   const accentLight = isVipBlue ? '#60A5FA' : '#FF3B66';
   const accentDark = isVipBlue ? '#1D4ED8' : '#B9042E';
-  const { profile, playHistory, placeVirtualPlay, refreshBalance, showToast } = useKotipoti();
+  const { profile, appSettings, playHistory, placeVirtualPlay, refreshBalance, showToast } = useKotipoti();
   const balance = profile?.demoBalance ?? 0;
 
   const [phase, setPhase] = useState<CrashPhase>('waiting');
@@ -79,6 +83,8 @@ export function CrashGamePage({
   placeVirtualPlayRef.current = placeVirtualPlay;
   const showToastRef = useRef(showToast);
   showToastRef.current = showToast;
+  const appSettingsRef = useRef(appSettings);
+  appSettingsRef.current = appSettings;
 
   const settlePanelCashout = useCallback((slot: 1 | 2, mult: number) => {
     const p = slot === 1 ? panel1Ref.current : panel2Ref.current;
@@ -153,7 +159,11 @@ export function CrashGamePage({
         }
       }
 
-      const target = generateCrashPoint();
+      const winRatePct = resolveEffectiveWinRate(appSettingsRef.current, gameId);
+      const target = generateControlledCrashPoint({
+        winRatePct,
+        maxMultiplier: appSettingsRef.current.crashMaxMultiplier,
+      });
       setCrashPoint(target);
       setMultiplier(1.0);
       setPhase('flying');
@@ -161,7 +171,7 @@ export function CrashGamePage({
       let cur = 1.0;
       flightInterval = window.setInterval(() => {
         if (cancelled) return;
-        cur = Number((cur + 0.03 + cur * 0.017).toFixed(2));
+        cur = nextCrashMultiplierTick(cur);
 
         // Handle Auto Cashout during flight
         if (

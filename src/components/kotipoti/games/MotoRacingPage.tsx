@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Flag, Trophy } from 'lucide-react';
 import { useKotipoti } from '../../../context/KotipotiContext';
 import { secureRandomInt } from '../../../utils/gameEngines';
+import { drawControlledOutcome, resolveEffectiveWinRate } from '../../../utils/gameWinRate';
 import { formatBdt } from '../../../utils/kotipotiFormat';
 import { ChipSelector, GameHistoryList, GamePageShell } from './GamePageShell';
 import { LotteryResultPopup, type LotteryReceiptData } from './LotteryResultPopup';
@@ -18,7 +19,7 @@ export function MotoRacingPage({
   onBackHome: () => void;
   onOpenWallet: () => void;
 }) {
-  const { placeVirtualPlay, showToast } = useKotipoti();
+  const { appSettings, placeVirtualPlay, showToast } = useKotipoti();
   const [stake, setStake] = useState(50);
   const [pickType, setPickType] = useState<'bike' | 'big' | 'small' | 'odd' | 'even'>('big');
   const [pickedBike, setPickedBike] = useState(7);
@@ -32,7 +33,19 @@ export function MotoRacingPage({
     if (racing) return;
     setRacing(true);
     setWinner(null);
-    const winningBike = secureRandomInt(10) + 1;
+    const winRate = resolveEffectiveWinRate(appSettings, 'moto-racing');
+    const winningBike = drawControlledOutcome({
+      winRatePct: winRate,
+      draw: () => secureRandomInt(10) + 1,
+      isWin: (b) => {
+        if (pickType === 'bike') return b === pickedBike;
+        if (pickType === 'big') return b >= 6;
+        if (pickType === 'small') return b <= 5;
+        if (pickType === 'odd') return b % 2 === 1;
+        return b % 2 === 0;
+      },
+      maxAttempts: 60,
+    });
 
     // Animated sprint steps ending with winningBike crossing 100%
     const startPos = Array(10).fill(6);

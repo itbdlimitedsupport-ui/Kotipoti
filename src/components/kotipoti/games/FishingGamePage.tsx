@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Crosshair, RefreshCw } from 'lucide-react';
 import { useKotipoti } from '../../../context/KotipotiContext';
+import { resolveEffectiveWinRate, shouldPlayerWin } from '../../../utils/gameWinRate';
 import { formatBdt } from '../../../utils/kotipotiFormat';
 
 export type FishingVariant =
@@ -177,7 +178,7 @@ export function FishingGamePage({
   onBackHome: () => void;
   onOpenWallet: () => void;
 }) {
-  const { profile, placeVirtualPlay, refreshBalance, showToast } = useKotipoti();
+  const { appSettings, profile, placeVirtualPlay, refreshBalance, showToast } = useKotipoti();
   const balance = profile?.demoBalance ?? 0;
   const [bulletCost, setBulletCost] = useState(20);
   const [scoreWon, setScoreWon] = useState(0);
@@ -198,6 +199,8 @@ export function FishingGamePage({
   costRef.current = bulletCost;
   const playRef = useRef(placeVirtualPlay);
   playRef.current = placeVirtualPlay;
+  const appSettingsRef = useRef(appSettings);
+  appSettingsRef.current = appSettings;
 
   function spawnFish(w: number, h: number): Fish {
     const sp = theme.species[Math.floor(Math.random() * theme.species.length)];
@@ -327,7 +330,14 @@ export function FishingGamePage({
           const dy = b.y - f.y;
           if (dx * dx + dy * dy <= (f.radius + 7) * (f.radius + 7)) {
             hit = true;
-            f.hp -= 1;
+            const winRate = resolveEffectiveWinRate(appSettingsRef.current, variant);
+            const forceCatch = shouldPlayerWin(winRate);
+            if (forceCatch) {
+              f.hp = 0;
+            } else {
+              // At low win rates fish resist bullets much more strongly
+              f.hp = winRate <= 0 ? Math.max(1, f.hp) : f.hp - (Math.random() < 0.35 ? 1 : 0);
+            }
             if (f.hp <= 0) {
               const payout = Math.round(b.stake * f.mult);
               popsRef.current.push({ x: f.x, y: f.y, text: `+৳${payout}`, alpha: 1 });

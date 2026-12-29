@@ -3,6 +3,7 @@ import { Dices } from 'lucide-react';
 import { useKotipoti } from '../../../context/KotipotiContext';
 import { calculateK3Payout, drawK3Dice, type K3Result } from '../../../utils/gameEngines';
 import { formatBdt } from '../../../utils/kotipotiFormat';
+import { drawControlledOutcome, resolveEffectiveWinRate } from '../../../utils/gameWinRate';
 import { ChipSelector, GameHistoryList, GamePageShell } from './GamePageShell';
 import { LotteryResultPopup, type LotteryReceiptData } from './LotteryResultPopup';
 
@@ -21,7 +22,7 @@ export function K3Page({
   onBackHome: () => void;
   onOpenWallet: () => void;
 }) {
-  const { placeVirtualPlay, showToast } = useKotipoti();
+  const { appSettings, placeVirtualPlay, showToast } = useKotipoti();
   const [stake, setStake] = useState(50);
   const [countdown, setCountdown] = useState(60);
   const [tab, setTab] = useState<'total' | 'pair' | 'triple' | 'diff'>('total');
@@ -39,7 +40,24 @@ export function K3Page({
   async function handleRoll() {
     if (rolling) return;
     setRolling(true);
-    const res = drawK3Dice();
+    const calcK3 = (candidate: K3Result) => {
+      const pair =
+        candidate.dice[0] === candidate.dice[1] ||
+        candidate.dice[1] === candidate.dice[2] ||
+        candidate.dice[0] === candidate.dice[2];
+      if (tab === 'total' && sumPick !== null) {
+        return candidate.sum === sumPick ? Math.round(stake * (sumPick === 3 || sumPick === 18 ? 40 : 12)) : 0;
+      }
+      if (tab === 'pair') return pair && !candidate.isTriple ? Math.round(stake * 2.4) : 0;
+      if (tab === 'diff') return !pair ? Math.round(stake * 1.75) : 0;
+      return calculateK3Payout(tab === 'triple' ? 'triple' : pick, stake, candidate);
+    };
+    const res = drawControlledOutcome({
+      winRatePct: resolveEffectiveWinRate(appSettings, 'k3'),
+      draw: () => drawK3Dice(),
+      isWin: (candidate) => calcK3(candidate) > 0,
+      maxAttempts: 120,
+    });
     const isPair =
       res.dice[0] === res.dice[1] || res.dice[1] === res.dice[2] || res.dice[0] === res.dice[2];
     const isAllDiff = !isPair;

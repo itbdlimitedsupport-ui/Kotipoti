@@ -8,6 +8,7 @@ import {
   type PlinkoRisk,
 } from '../../../utils/arcadeEngines';
 import { formatBdt } from '../../../utils/kotipotiFormat';
+import { drawControlledOutcome, resolveEffectiveWinRate } from '../../../utils/gameWinRate';
 import { ChipSelector, GameHistoryList, GamePageShell } from './GamePageShell';
 
 export type PlinkoVariant = 'plinko-gold' | 'neon-drop' | 'ruby-cascade';
@@ -45,7 +46,7 @@ export function PlinkoGamePage({
   onBackHome: () => void;
   onOpenWallet: () => void;
 }) {
-  const { placeVirtualPlay, showToast } = useKotipoti();
+  const { appSettings, placeVirtualPlay, showToast } = useKotipoti();
   const meta = VARIANT_META[variant];
   const [stake, setStake] = useState(50);
   const [risk, setRisk] = useState<PlinkoRisk>('medium');
@@ -58,7 +59,12 @@ export function PlinkoGamePage({
   async function handleDrop() {
     if (dropping) return;
     setDropping(true);
-    const res = dropPlinkoBall(risk, stake);
+    const res = drawControlledOutcome({
+      winRatePct: resolveEffectiveWinRate(appSettings, variant),
+      draw: () => dropPlinkoBall(risk, stake),
+      isWin: (r) => r.payout >= stake,
+      maxAttempts: 60,
+    });
     const check = await placeVirtualPlay({
       gameId: variant,
       gameTitle: meta.title,

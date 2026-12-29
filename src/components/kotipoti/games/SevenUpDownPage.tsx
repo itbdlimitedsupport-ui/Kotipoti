@@ -7,6 +7,7 @@ import {
   type SevenUpDownResult,
 } from '../../../utils/arcadeEngines';
 import { formatBdt } from '../../../utils/kotipotiFormat';
+import { drawControlledOutcome, resolveEffectiveWinRate } from '../../../utils/gameWinRate';
 import { ChipSelector, GameHistoryList, GamePageShell } from './GamePageShell';
 
 function DieFace({ value, rolling }: { value: number; rolling: boolean }) {
@@ -48,7 +49,7 @@ export function SevenUpDownPage({
   onBackHome: () => void;
   onOpenWallet: () => void;
 }) {
-  const { placeVirtualPlay, showToast } = useKotipoti();
+  const { appSettings, placeVirtualPlay, showToast } = useKotipoti();
   const [stake, setStake] = useState(50);
   const [choice, setChoice] = useState<SevenUpDownChoice>('up');
   const [rolling, setRolling] = useState(false);
@@ -70,7 +71,12 @@ export function SevenUpDownPage({
 
     window.setTimeout(async () => {
       window.clearInterval(timer);
-      const res = drawSevenUpDown();
+      const res = drawControlledOutcome({
+        winRatePct: resolveEffectiveWinRate(appSettings, 'seven-up-down'),
+        draw: () => drawSevenUpDown(),
+        isWin: (r) => calculateSevenUpDownPayout(selected, stake, r) > 0,
+        maxAttempts: 60,
+      });
       const payout = calculateSevenUpDownPayout(selected, stake, res);
       setDie1(res.die1);
       setDie2(res.die2);

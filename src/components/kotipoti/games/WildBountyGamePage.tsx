@@ -11,6 +11,7 @@ import {
 import { useKotipoti } from '../../../context/KotipotiContext';
 import { KOTIPOTI_ASSETS } from '../../../data/kotipotiData';
 import { formatBdt } from '../../../utils/kotipotiFormat';
+import { drawControlledOutcome, resolveEffectiveWinRate } from '../../../utils/gameWinRate';
 import {
   WB_FEATURE_BUY_FACTOR,
   WB_MULTIPLIERS,
@@ -149,7 +150,7 @@ export function WildBountyGamePage({
   onBackHome: () => void;
   onOpenWallet: () => void;
 }) {
-  const { profile, placeVirtualPlay, refreshBalance, showToast } = useKotipoti();
+  const { profile, appSettings, placeVirtualPlay, refreshBalance, showToast } = useKotipoti();
   const balance = profile?.demoBalance ?? 0;
 
   const [showPoster, setShowPoster] = useState(true);
@@ -207,11 +208,17 @@ export function WildBountyGamePage({
     const startMult = isFree ? 8 : 1;
     setActiveMultiplier(startMult);
 
-    const outcome = runWbSpin({
-      bet,
-      startMultiplier: startMult,
-      isFreeSpin: isFree,
-      forceScatters: isBuy ? 3 : 0,
+    const outcome = drawControlledOutcome({
+      winRatePct: resolveEffectiveWinRate(appSettings, 'wild-bounty'),
+      draw: () =>
+        runWbSpin({
+          bet,
+          startMultiplier: startMult,
+          isFreeSpin: isFree,
+          forceScatters: isBuy ? 3 : 0,
+        }),
+      isWin: (o) => o.totalWin > 0,
+      maxAttempts: 40,
     });
 
     const stepDelay = turbo ? 220 : 520;

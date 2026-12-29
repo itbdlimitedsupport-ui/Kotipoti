@@ -167,9 +167,27 @@ export function buildFootballPresetMarkets(homeTeam: string, awayTeam: string): 
 }
 
 export const REWARD_DAYS = [
-  { day: 8, amount: 88, labelBn: '৮ তারিখ পুরস্কার দিবস', shortBn: '8 তারিখ' },
-  { day: 18, amount: 188, labelBn: '১৮ তারিখ পুরস্কার দিবস', shortBn: '18 তারিখ' },
-  { day: 28, amount: 288, labelBn: '২৮ তারিখ পুরস্কার দিবস', shortBn: '28 তারিখ' },
+  {
+    day: 8 as const,
+    amount: 88,
+    labelBn: 'লাকি মিস্ট্রি বোনাস',
+    shortBn: '8 তারিখ',
+    descriptionBn: 'প্রতি মাসের ৮ তারিখে সকল সক্রিয় সদস্য এই বিশেষ লাকি মিস্ট্রি বোনাস এক ক্লিকে দাবি করতে পারবেন।',
+  },
+  {
+    day: 18 as const,
+    amount: 188,
+    labelBn: 'রহস্যময় প্রিমিয়াম উপহার',
+    shortBn: '18 তারিখ',
+    descriptionBn: 'প্রতি মাসের ১৮ তারিখে এই প্রিমিয়াম উপহারটি সরাসরি আপনার ব্যালেন্সে যুক্ত করার জন্য উন্মুক্ত হবে।',
+  },
+  {
+    day: 28 as const,
+    amount: 288,
+    labelBn: 'মেগা কোটিপতি বোনাস',
+    shortBn: '28 তারিখ',
+    descriptionBn: 'প্রতি মাসের ২৮ তারিখে মাস-শেষের মেগা বোনাস দাবি করতে পারবেন — প্রতিটি তারিখে একবার করে প্রযোজ্য।',
+  },
 ] as const;
 
 export interface RewardDayState {
@@ -177,9 +195,41 @@ export interface RewardDayState {
   rewardId: string;
   labelBn: string;
   shortBn: string;
+  descriptionBn: string;
   amount: number;
   status: 'claimable' | 'claimed' | 'upcoming' | 'passed';
   daysLeft: number;
+  targetDateIso: string;
+  targetDateDisplay: string;
+  msRemaining: number;
+}
+
+export interface RewardCountdownParts {
+  days: number;
+  hours: string;
+  minutes: string;
+  seconds: string;
+  hhMmSs: string;
+}
+
+export function formatRewardCountdown(msRemaining: number): RewardCountdownParts {
+  const safeMs = Math.max(0, Math.floor(msRemaining));
+  const totalSeconds = Math.floor(safeMs / 1000);
+  const days = Math.floor(totalSeconds / 86_400);
+  const hoursNum = Math.floor((totalSeconds % 86_400) / 3600);
+  const minutesNum = Math.floor((totalSeconds % 3600) / 60);
+  const secondsNum = totalSeconds % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const hours = pad(hoursNum);
+  const minutes = pad(minutesNum);
+  const seconds = pad(secondsNum);
+  return {
+    days,
+    hours,
+    minutes,
+    seconds,
+    hhMmSs: `${hours}:${minutes}:${seconds}`,
+  };
 }
 
 export function getRewardDayStatuses(
@@ -187,46 +237,65 @@ export function getRewardDayStatuses(
   now = new Date(),
 ): RewardDayState[] {
   const year = now.getFullYear();
-  const month = now.getMonth() + 1;
+  const monthIdx = now.getMonth();
+  const month = monthIdx + 1;
   const today = now.getDate();
   const pad = (n: number) => String(n).padStart(2, '0');
   const claimedSet = new Set(claimedRewardIds);
 
-  return REWARD_DAYS.map((cfg) => {
-    const rewardId = `reward_day_${year}_${pad(month)}_${pad(cfg.day)}`;
-    if (claimedSet.has(rewardId)) {
-      return {
-        ...cfg,
-        rewardId,
-        status: 'claimed' as const,
-        daysLeft: 0,
-      };
-    }
+  const states: RewardDayState[] = REWARD_DAYS.map((cfg) => {
+    const currentRewardId = `reward_day_${year}_${pad(month)}_${pad(cfg.day)}`;
+    const isCurrentMonthClaimed = claimedSet.has(currentRewardId);
+
     if (today === cfg.day) {
+      const display = `${year}.${pad(month)}.${pad(cfg.day)}`;
       return {
         ...cfg,
-        rewardId,
-        status: 'claimable' as const,
+        rewardId: currentRewardId,
+        status: isCurrentMonthClaimed ? ('claimed' as const) : ('claimable' as const),
         daysLeft: 0,
+        targetDateIso: `${year}-${pad(month)}-${pad(cfg.day)}`,
+        targetDateDisplay: display,
+        msRemaining: 0,
       };
     }
+
     if (today < cfg.day) {
+      const targetDate = new Date(year, monthIdx, cfg.day, 0, 0, 0, 0);
+      const msRemaining = Math.max(0, targetDate.getTime() - now.getTime());
+      const display = `${year}.${pad(month)}.${pad(cfg.day)}`;
       return {
         ...cfg,
-        rewardId,
-        status: 'upcoming' as const,
+        rewardId: currentRewardId,
+        status: isCurrentMonthClaimed ? ('claimed' as const) : ('upcoming' as const),
         daysLeft: cfg.day - today,
+        targetDateIso: `${year}-${pad(month)}-${pad(cfg.day)}`,
+        targetDateDisplay: display,
+        msRemaining,
       };
     }
-    // Passed for this month -> show days until next month's date
-    const nextMonthDate = new Date(year, month, cfg.day);
-    const diffMs = nextMonthDate.getTime() - new Date(year, month - 1, today).getTime();
+
+    // Passed for this month -> roll target forward cleanly to next month's date
+    const nextDate = new Date(year, monthIdx + 1, cfg.day, 0, 0, 0, 0);
+    const nextYear = nextDate.getFullYear();
+    const nextMonth = nextDate.getMonth() + 1;
+    const msRemaining = Math.max(0, nextDate.getTime() - now.getTime());
+    const diffMs = nextDate.getTime() - new Date(year, monthIdx, today, 0, 0, 0, 0).getTime();
     const daysLeft = Math.max(1, Math.round(diffMs / 86_400_000));
+    const display = `${nextYear}.${pad(nextMonth)}.${pad(cfg.day)}`;
     return {
       ...cfg,
-      rewardId,
-      status: 'passed' as const,
+      rewardId: currentRewardId,
+      status: isCurrentMonthClaimed ? ('claimed' as const) : ('passed' as const),
       daysLeft,
+      targetDateIso: `${nextYear}-${pad(nextMonth)}-${pad(cfg.day)}`,
+      targetDateDisplay: display,
+      msRemaining,
     };
   });
+
+  // Sort claimable first, then soonest upcoming/passed date, then claimed
+  const rank = (s: RewardDayState['status']) =>
+    s === 'claimable' ? 0 : s === 'upcoming' ? 1 : s === 'passed' ? 2 : 3;
+  return states.sort((a, b) => rank(a.status) - rank(b.status) || a.msRemaining - b.msRemaining);
 }

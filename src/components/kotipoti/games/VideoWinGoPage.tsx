@@ -7,6 +7,7 @@ import {
   type WinGoResult,
 } from '../../../utils/gameEngines';
 import { formatBdt } from '../../../utils/kotipotiFormat';
+import { drawControlledOutcome, resolveEffectiveWinRate } from '../../../utils/gameWinRate';
 import { ChipSelector, GameHistoryList, GamePageShell } from './GamePageShell';
 import { LotteryResultPopup, type LotteryReceiptData } from './LotteryResultPopup';
 
@@ -28,7 +29,7 @@ export function VideoWinGoPage({
   onBackHome: () => void;
   onOpenWallet: () => void;
 }) {
-  const { placeVirtualPlay, showToast } = useKotipoti();
+  const { appSettings, placeVirtualPlay, showToast } = useKotipoti();
   const [stake, setStake] = useState(50);
   const [pickType, setPickType] = useState<'color' | 'size' | 'digit'>('color');
   const [pickValue, setPickValue] = useState('green');
@@ -39,7 +40,12 @@ export function VideoWinGoPage({
   async function handleDraw() {
     if (spinning) return;
     setSpinning(true);
-    const draw = drawWinGoResult();
+    const draw = drawControlledOutcome({
+      winRatePct: resolveEffectiveWinRate(appSettings, 'video-wingo'),
+      draw: () => drawWinGoResult(),
+      isWin: (d) => calculateWinGoPayout(pickType, pickValue, stake, d) > 0,
+      maxAttempts: 60,
+    });
 
     window.setTimeout(async () => {
       const payout = calculateWinGoPayout(pickType, pickValue, stake, draw);

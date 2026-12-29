@@ -4,6 +4,7 @@ import { useKotipoti } from '../../../context/KotipotiContext';
 import { KOTIPOTI_ASSETS } from '../../../data/kotipotiData';
 import { spinSlot3x3, type SlotResult } from '../../../utils/gameEngines';
 import { formatBdt } from '../../../utils/kotipotiFormat';
+import { drawControlledOutcome, resolveEffectiveWinRate } from '../../../utils/gameWinRate';
 import { ChipSelector, GameHistoryList, GamePageShell } from './GamePageShell';
 
 export type SlotVariant =
@@ -120,7 +121,7 @@ export function SlotGamePage({
   onBackHome: () => void;
   onOpenWallet: () => void;
 }) {
-  const { placeVirtualPlay, showToast } = useKotipoti();
+  const { appSettings, placeVirtualPlay, showToast } = useKotipoti();
   const [stake, setStake] = useState(50);
   const [spinning, setSpinning] = useState(false);
   const [result, setResult] = useState<SlotResult | null>(null);
@@ -138,7 +139,12 @@ export function SlotGamePage({
   async function handleSpin() {
     if (spinning) return;
     setSpinning(true);
-    const res = spinSlot3x3(stake);
+    const res = drawControlledOutcome({
+      winRatePct: resolveEffectiveWinRate(appSettings, variant),
+      draw: () => spinSlot3x3(stake),
+      isWin: (r) => r.payout > 0,
+      maxAttempts: 60,
+    });
 
     const check = await placeVirtualPlay({
       gameId: variant,

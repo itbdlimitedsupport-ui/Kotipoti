@@ -7,6 +7,7 @@ import {
   generateScratchGrid,
   spinEuropeanRoulette,
 } from '../../../utils/arcadeEngines';
+import { drawControlledOutcome, resolveEffectiveWinRate } from '../../../utils/gameWinRate';
 import { formatBdt } from '../../../utils/kotipotiFormat';
 import { ChipSelector, GameHistoryList, GamePageShell } from './GamePageShell';
 
@@ -21,7 +22,7 @@ export function ScratchColorGamePage({
   onBackHome: () => void;
   onOpenWallet: () => void;
 }) {
-  const { placeVirtualPlay, showToast } = useKotipoti();
+  const { appSettings, placeVirtualPlay, showToast } = useKotipoti();
   const [stake, setStake] = useState(50);
   const [scratchCells, setScratchCells] = useState<string[] | null>(null);
   const [kenoPicks, setKenoPicks] = useState<number[]>([2, 7, 11, 15, 19]);
@@ -52,7 +53,13 @@ export function ScratchColorGamePage({
   };
 
   async function handleScratch() {
-    const res = generateScratchGrid();
+    const winRate = resolveEffectiveWinRate(appSettings, variant);
+    const res = drawControlledOutcome({
+      winRatePct: winRate,
+      draw: () => generateScratchGrid(),
+      isWin: (r) => r.multiplier > 0,
+      maxAttempts: 80,
+    });
     const payout = res.multiplier > 0 ? Math.round(stake * res.multiplier) : 0;
     const check = await placeVirtualPlay({
       gameId: variant,
@@ -70,7 +77,13 @@ export function ScratchColorGamePage({
   }
 
   async function handleRoulette(pick: 'red' | 'black' | 'green') {
-    const res = spinEuropeanRoulette();
+    const winRate = resolveEffectiveWinRate(appSettings, variant);
+    const res = drawControlledOutcome({
+      winRatePct: winRate,
+      draw: () => spinEuropeanRoulette(),
+      isWin: (r) => r.color === pick,
+      maxAttempts: 80,
+    });
     const mult = pick === 'green' ? 14 : 2;
     const payout = res.color === pick ? Math.round(stake * mult) : 0;
     const check = await placeVirtualPlay({
@@ -92,7 +105,13 @@ export function ScratchColorGamePage({
       showToast('ঠিক ৫টি নম্বর নির্বাচন করুন।');
       return;
     }
-    const res = drawKenoNumbers(kenoPicks);
+    const winRate = resolveEffectiveWinRate(appSettings, variant);
+    const res = drawControlledOutcome({
+      winRatePct: winRate,
+      draw: () => drawKenoNumbers(kenoPicks),
+      isWin: (r) => r.multiplier > 0,
+      maxAttempts: 80,
+    });
     const payout = res.multiplier > 0 ? Math.round(stake * res.multiplier) : 0;
     const check = await placeVirtualPlay({
       gameId: variant,
@@ -110,7 +129,13 @@ export function ScratchColorGamePage({
   }
 
   async function handleColorBlast(colorId: string) {
-    const res = drawColorBlast();
+    const winRate = resolveEffectiveWinRate(appSettings, variant);
+    const res = drawControlledOutcome({
+      winRatePct: winRate,
+      draw: () => drawColorBlast(),
+      isWin: (r) => r.id === colorId,
+      maxAttempts: 60,
+    });
     const payout = res.id === colorId ? Math.round(stake * 5.5) : 0;
     const check = await placeVirtualPlay({
       gameId: variant,

@@ -12,6 +12,7 @@ import {
   Send,
   Settings,
   ShieldCheck,
+  SlidersHorizontal,
   Trash2,
   Trophy,
   Users,
@@ -45,6 +46,12 @@ import {
   stringifyCustomMarkets,
   type AdminCustomMarket,
 } from '../../utils/sportsAdminMarkets';
+import {
+  clampCrashMaxMultiplier,
+  clampWinRate,
+  parseGameWinRates,
+  serializeGameWinRates,
+} from '../../utils/gameWinRate';
 
 const ALL_GAMES: { id: PlayableGameId; label: string }[] = Array.from(
   new Map(
@@ -109,8 +116,10 @@ export function AdminPanelModal() {
     | 'tournaments'
     | 'feedback'
     | 'winners'
+    | 'winrate'
   >('overview');
   const [draft, setDraft] = useState<CloudAppSettings>(appSettings);
+  const [winRateSearch, setWinRateSearch] = useState('');
   const [search, setSearch] = useState('');
   const [adjustUid, setAdjustUid] = useState<string | null>(null);
   const [adjustAmount, setAdjustAmount] = useState('');
@@ -342,6 +351,7 @@ export function AdminPanelModal() {
                 { id: 'tournaments', label: `টুর্নামেন্ট (${ffTournaments.length})`, icon: Trophy },
                 { id: 'feedback', label: `অভিযোগ (${feedbacks.filter((f) => f.status === 'pending').length})`, icon: MessageSquare },
                 { id: 'winners', label: `বিজয়ী (${latestWinners.length})`, icon: Trophy },
+                { id: 'winrate', label: `উইন রেট (${clampWinRate(draft.globalWinRate)}%)`, icon: SlidersHorizontal },
                 { id: 'games', label: `গেম কন্ট্রোল (${ALL_GAMES.length})`, icon: Gamepad2 },
               ].map((t) => {
                 const Icon = t.icon;
@@ -1984,6 +1994,231 @@ export function AdminPanelModal() {
                   </div>
                 </div>
               )}
+
+              {tab === 'winrate' && (() => {
+                const overrides = parseGameWinRates(draft.gameWinRatesJson);
+                const overrideCount = Object.keys(overrides).length;
+                const q = winRateSearch.trim().toLowerCase();
+                const filteredGames = q
+                  ? ALL_GAMES.filter((g) => g.label.toLowerCase().includes(q) || g.id.toLowerCase().includes(q))
+                  : ALL_GAMES;
+                const globalRate = clampWinRate(draft.globalWinRate);
+                const crashMax = clampCrashMaxMultiplier(draft.crashMaxMultiplier);
+
+                const updateOverride = (gameId: string, value: number | null) => {
+                  const next = { ...overrides };
+                  if (value === null) {
+                    delete next[gameId];
+                  } else {
+                    next[gameId] = clampWinRate(value);
+                  }
+                  setDraft((prev) => ({ ...prev, gameWinRatesJson: serializeGameWinRates(next) }));
+                };
+
+                const rateBadgeCls = (rate: number) =>
+                  rate >= 70
+                    ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40'
+                    : rate >= 40
+                      ? 'bg-amber-500/20 text-amber-200 border-amber-400/40'
+                      : 'bg-rose-500/20 text-rose-200 border-rose-400/40';
+
+                return (
+                  <div className="space-y-4">
+                    {/* Global Master Win Rate Card */}
+                    <div className="kotipoti-glass space-y-3 rounded-2xl border border-[#FDE68A]/25 p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="text-sm font-black text-white">গ্লোবাল গেম জেতার রেট (%)</p>
+                          <p className="text-[11px] text-slate-400">
+                            যে গেমে আলাদা কাস্টম রেট দেওয়া নেই, সেই সব গেম এই % অনুযায়ী চলবে।
+                          </p>
+                        </div>
+                        <span className={`font-mono-num rounded-full border px-3 py-1 text-sm font-black ${rateBadgeCls(globalRate)}`}>
+                          {globalRate}%
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-3">
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          step={1}
+                          value={globalRate}
+                          onChange={(e) => setDraft((prev) => ({ ...prev, globalWinRate: clampWinRate(e.target.value) }))}
+                          className="h-2 flex-1 cursor-pointer accent-[#F59E0B]"
+                        />
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          value={globalRate}
+                          onChange={(e) => setDraft((prev) => ({ ...prev, globalWinRate: clampWinRate(e.target.value) }))}
+                          className="font-mono-num h-9 w-16 rounded-lg border border-white/15 bg-black/40 px-2 text-center text-sm font-black text-[#FDE68A]"
+                        />
+                      </div>
+
+                      <div className="flex flex-wrap gap-1.5">
+                        {[0, 15, 30, 50, 75, 90, 100].map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => setDraft((prev) => ({ ...prev, globalWinRate: preset }))}
+                            className={`font-mono-num rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                              globalRate === preset
+                                ? 'border-[#FDE68A] bg-[#F59E0B]/25 text-[#FDE68A]'
+                                : 'border-white/10 bg-white/5 text-slate-300 hover:text-white'
+                            }`}
+                          >
+                            {preset}%
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Crash / Aviator Max Multiplier Card */}
+                    <div className="kotipoti-glass space-y-3 rounded-2xl border border-rose-400/25 p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="text-sm font-black text-white">ক্রাশ / Aviator সর্বোচ্চ মাল্টিপ্লায়ার</p>
+                          <p className="text-[11px] text-slate-400">
+                            উইন রেট বেশি থাকলে (যেমন 85–100%) রকেট ১০০০× বা তার বেশি পর্যন্ত উঠতে পারবে।
+                          </p>
+                        </div>
+                        <span className="font-mono-num rounded-full border border-rose-400/40 bg-rose-500/20 px-3 py-1 text-sm font-black text-rose-200">
+                          {crashMax.toLocaleString('en-IN')}×
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-3">
+                        <input
+                          type="range"
+                          min={10}
+                          max={10000}
+                          step={10}
+                          value={crashMax}
+                          onChange={(e) =>
+                            setDraft((prev) => ({ ...prev, crashMaxMultiplier: clampCrashMaxMultiplier(e.target.value) }))
+                          }
+                          className="h-2 flex-1 cursor-pointer accent-[#F43F5E]"
+                        />
+                        <input
+                          type="number"
+                          min={10}
+                          max={10000}
+                          value={crashMax}
+                          onChange={(e) =>
+                            setDraft((prev) => ({ ...prev, crashMaxMultiplier: clampCrashMaxMultiplier(e.target.value) }))
+                          }
+                          className="font-mono-num h-9 w-20 rounded-lg border border-white/15 bg-black/40 px-2 text-center text-sm font-black text-rose-200"
+                        />
+                      </div>
+
+                      <div className="flex flex-wrap gap-1.5">
+                        {[18, 100, 500, 1000, 2500, 5000, 10000].map((cap) => (
+                          <button
+                            key={cap}
+                            type="button"
+                            onClick={() => setDraft((prev) => ({ ...prev, crashMaxMultiplier: cap }))}
+                            className={`font-mono-num rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                              crashMax === cap
+                                ? 'border-rose-400 bg-rose-500/25 text-rose-100'
+                                : 'border-white/10 bg-white/5 text-slate-300 hover:text-white'
+                            }`}
+                          >
+                            {cap.toLocaleString('en-IN')}×
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Save Button */}
+                    <button
+                      type="button"
+                      onClick={() => void adminSaveSettings(draft)}
+                      className="kotipoti-gold-btn flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full text-sm font-black"
+                    >
+                      <Save className="h-4 w-4" />
+                      সকল উইন রেট ও ক্রাশ লিমিট সংরক্ষণ করুন
+                    </button>
+
+                    {/* Per-Game Overrides */}
+                    <div className="space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs font-bold text-white">
+                          প্রতিটি গেমের আলাদা রেট ({overrideCount} টি কাস্টম)
+                        </p>
+                        {overrideCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setDraft((prev) => ({ ...prev, gameWinRatesJson: '{}' }))}
+                            className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-bold text-slate-300 hover:text-white"
+                          >
+                            <RotateCcw className="h-3 w-3" />
+                            সব গ্লোবালে রিসেট
+                          </button>
+                        )}
+                      </div>
+
+                      <input
+                        type="text"
+                        value={winRateSearch}
+                        onChange={(e) => setWinRateSearch(e.target.value)}
+                        placeholder="গেম খুঁজুন (যেমন: Crash, WinGo, Boxing)..."
+                        className="h-10 w-full rounded-xl border border-white/15 bg-black/35 px-3 text-xs text-white placeholder:text-slate-400 focus:border-[#F59E0B] focus:outline-none"
+                      />
+
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        {filteredGames.map((g) => {
+                          const hasCustom = Object.prototype.hasOwnProperty.call(overrides, g.id);
+                          const effective = hasCustom ? overrides[g.id] : globalRate;
+                          return (
+                            <div
+                              key={g.id}
+                              className={`space-y-2 rounded-xl border p-3 ${
+                                hasCustom
+                                  ? 'border-[#FDE68A]/35 bg-[#F59E0B]/5'
+                                  : 'border-white/10 bg-white/[0.03]'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="truncate text-xs font-bold text-white">{g.label}</span>
+                                <span className={`font-mono-num shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-black ${rateBadgeCls(effective)}`}>
+                                  {hasCustom ? `${effective}%` : `গ্লোবাল ${effective}%`}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <input
+                                  type="range"
+                                  min={0}
+                                  max={100}
+                                  step={1}
+                                  value={effective}
+                                  onChange={(e) => updateOverride(g.id, Number(e.target.value))}
+                                  className="h-1.5 flex-1 cursor-pointer accent-[#10B981]"
+                                />
+                                {hasCustom ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => updateOverride(g.id, null)}
+                                    className="rounded-md border border-white/15 px-2 py-0.5 text-[10px] font-bold text-slate-300 hover:text-white"
+                                  >
+                                    রিসেট
+                                  </button>
+                                ) : (
+                                  <span className="font-mono-num w-9 text-right text-[10px] text-slate-400">
+                                    {effective}%
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {tab === 'games' && (
                 <div className="space-y-3">

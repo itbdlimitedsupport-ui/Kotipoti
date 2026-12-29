@@ -3,6 +3,7 @@ import { Dices, RotateCcw, Trophy } from 'lucide-react';
 import { useKotipoti } from '../../../context/KotipotiContext';
 import { KOTIPOTI_ASSETS } from '../../../data/kotipotiData';
 import { secureRandomInt } from '../../../utils/gameEngines';
+import { resolveEffectiveWinRate, shouldPlayerWin } from '../../../utils/gameWinRate';
 import { formatBdt } from '../../../utils/kotipotiFormat';
 import { ChipSelector, GameHistoryList, GamePageShell } from './GamePageShell';
 
@@ -22,7 +23,7 @@ export function LudoGamePage({
   onBackHome: () => void;
   onOpenWallet: () => void;
 }) {
-  const { placeVirtualPlay, showToast } = useKotipoti();
+  const { appSettings, placeVirtualPlay, showToast } = useKotipoti();
   const [stake, setStake] = useState(50);
   const [active, setActive] = useState(false);
   const [turn, setTurn] = useState<'player' | 'ai'>('player');
@@ -104,7 +105,13 @@ export function LudoGamePage({
     setTurn('ai');
     setStatusText('AI ডাইস রোল করছে...');
     window.setTimeout(() => {
-      const roll = secureRandomInt(6) + 1;
+      const winRate = resolveEffectiveWinRate(appSettings, 'ludo-boss');
+      const favorPlayer = shouldPlayerWin(winRate);
+      const roll = favorPlayer
+        ? secureRandomInt(3) + 1 // softer AI roll when player win rate is high
+        : currentAi.every((t) => t.progress === -1) && winRate <= 25
+          ? 6
+          : secureRandomInt(6) + 1;
       setDice(roll);
       const movable = currentAi.filter((t) => canMoveToken(t, roll));
       if (movable.length === 0) {
@@ -146,7 +153,16 @@ export function LudoGamePage({
     if (!active || turn !== 'player' || needsMove || rolling) return;
     setRolling(true);
     window.setTimeout(() => {
-      const roll = secureRandomInt(6) + 1;
+      const winRate = resolveEffectiveWinRate(appSettings, 'ludo-boss');
+      const favorPlayer = shouldPlayerWin(winRate);
+      const roll =
+        favorPlayer && playerTokens.some((t) => t.progress === -1) && winRate >= 65
+          ? 6
+          : favorPlayer
+            ? secureRandomInt(3) + 4 // stronger roll (4-6) when win rate favors player
+            : winRate <= 0
+              ? secureRandomInt(5) + 1 // never rolls 6 at 0%
+              : secureRandomInt(6) + 1;
       setDice(roll);
       setRolling(false);
       const movable = playerTokens.filter((t) => canMoveToken(t, roll));

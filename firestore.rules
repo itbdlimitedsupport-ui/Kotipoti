@@ -91,7 +91,8 @@ service cloud.firestore {
           'appTitle', 'announcement', 'bkashNumber', 'nagadNumber', 'rocketNumber', 'upayNumber',
           'bkashType', 'nagadType', 'rocketType', 'upayType',
           'minDeposit', 'maxDeposit', 'minWithdraw', 'referralBonus',
-          'firstDepositBonusPercent', 'turnoverMultiplier', 'disabledGames', 'updatedAt'
+          'firstDepositBonusPercent', 'turnoverMultiplier', 'disabledGames',
+          'globalWinRate', 'crashMaxMultiplier', 'gameWinRatesJson', 'updatedAt'
         ])
         && data.appTitle is string && data.appTitle.size() >= 1 && data.appTitle.size() <= 60
         && (!('announcement' in data) || (data.announcement is string && data.announcement.size() <= 240))
@@ -110,6 +111,9 @@ service cloud.firestore {
         && (!('firstDepositBonusPercent' in data) || (data.firstDepositBonusPercent is number && data.firstDepositBonusPercent >= 0 && data.firstDepositBonusPercent <= 200))
         && (!('turnoverMultiplier' in data) || (data.turnoverMultiplier is number && data.turnoverMultiplier >= 0 && data.turnoverMultiplier <= 50))
         && (!('disabledGames' in data) || (data.disabledGames is list && data.disabledGames.size() <= 80))
+        && (!('globalWinRate' in data) || (data.globalWinRate is number && data.globalWinRate >= 0 && data.globalWinRate <= 100))
+        && (!('crashMaxMultiplier' in data) || (data.crashMaxMultiplier is number && data.crashMaxMultiplier >= 10 && data.crashMaxMultiplier <= 10000))
+        && (!('gameWinRatesJson' in data) || (data.gameWinRatesJson is string && data.gameWinRatesJson.size() <= 4000))
         && data.updatedAt is timestamp;
     }
 

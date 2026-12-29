@@ -14,6 +14,10 @@ import {
   type TradingPairId,
 } from '../../../utils/tradingEngine';
 import { GameHistoryList } from './GamePageShell';
+import {
+  resolveControlledTradeExitPrice,
+  resolveEffectiveWinRate,
+} from '../../../utils/gameWinRate';
 
 interface TradingGamePageProps {
   onBack: () => void;
@@ -38,7 +42,7 @@ const STAKES = [10, 50, 100, 500, 1000] as const;
 const CHART_POSTER = '/assets/aistudio/maxim-hopman-fiXLQXAhCfk-unsplash_c865c225.jpg';
 
 export function TradingGamePage({ onBack, onDeposit }: TradingGamePageProps) {
-  const { profile, placeVirtualPlay, settleTradingPlay, showToast } = useKotipoti();
+  const { profile, appSettings, placeVirtualPlay, settleTradingPlay, showToast } = useKotipoti();
   const [pairId, setPairId] = useState<TradingPairId>('BTCUSDT');
   const [durationSec, setDurationSec] = useState<number>(15);
   const [stake, setStake] = useState<number>(50);
@@ -59,6 +63,7 @@ export function TradingGamePage({ onBack, onDeposit }: TradingGamePageProps) {
   const candlesRef = useRef(candlesByPair);
   const settlePlayRef = useRef(settleTradingPlay);
   const showToastRef = useRef(showToast);
+  const appSettingsRef = useRef(appSettings);
 
   useEffect(() => {
     candlesRef.current = candlesByPair;
@@ -71,6 +76,10 @@ export function TradingGamePage({ onBack, onDeposit }: TradingGamePageProps) {
   useEffect(() => {
     showToastRef.current = showToast;
   }, [showToast]);
+
+  useEffect(() => {
+    appSettingsRef.current = appSettings;
+  }, [appSettings]);
 
   const pair = getTradingPair(pairId);
   const candles = candlesByPair[pairId];
@@ -88,8 +97,15 @@ export function TradingGamePage({ onBack, onDeposit }: TradingGamePageProps) {
   // Stake is already deducted immediately from profile.demoBalance when each trade opens.
   const availableBalance = Math.max(0, balance);
 
-  const settleTrade = useCallback(async (trade: ActiveTrade, exitPrice: number) => {
+  const settleTrade = useCallback(async (trade: ActiveTrade, rawExitPrice: number) => {
     const tPair = getTradingPair(trade.pairId);
+    const exitPrice = resolveControlledTradeExitPrice({
+      direction: trade.direction,
+      entryPrice: trade.entryPrice,
+      rawExitPrice,
+      winRatePct: resolveEffectiveWinRate(appSettingsRef.current, 'trading-pro'),
+      decimals: tPair.decimals,
+    });
     const outcome = settleTradeOutcome({
       direction: trade.direction,
       entryPrice: trade.entryPrice,

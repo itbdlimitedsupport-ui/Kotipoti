@@ -8,6 +8,7 @@ import {
   type WinGoResult,
 } from '../../../utils/gameEngines';
 import { formatBdt } from '../../../utils/kotipotiFormat';
+import { drawControlledOutcome, resolveEffectiveWinRate } from '../../../utils/gameWinRate';
 import { ChipSelector, GameHistoryList, GamePageShell } from './GamePageShell';
 import { LotteryResultPopup, type LotteryReceiptData } from './LotteryResultPopup';
 
@@ -25,7 +26,7 @@ export function TrxWinGoPage({
   onBackHome: () => void;
   onOpenWallet: () => void;
 }) {
-  const { placeVirtualPlay, showToast } = useKotipoti();
+  const { appSettings, placeVirtualPlay, showToast } = useKotipoti();
   const [countdown, setCountdown] = useState(60);
   const [stake, setStake] = useState(50);
   const [pickType, setPickType] = useState<'color' | 'size' | 'digit'>('color');
@@ -44,7 +45,12 @@ export function TrxWinGoPage({
   async function handleDraw() {
     if (rolling) return;
     setRolling(true);
-    const draw = drawWinGoResult();
+    const draw = drawControlledOutcome({
+      winRatePct: resolveEffectiveWinRate(appSettings, 'trx-wingo'),
+      draw: () => drawWinGoResult(),
+      isWin: (d) => calculateWinGoPayout(pickType, pickValue, stake, d) > 0,
+      maxAttempts: 60,
+    });
     const nextBlock = blockNumber + 1;
     const nextHash = makeBlockHash(draw.digit);
     const payout = calculateWinGoPayout(pickType, pickValue, stake, draw);

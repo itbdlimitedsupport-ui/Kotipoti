@@ -4,6 +4,7 @@ import { useKotipoti } from '../../../context/KotipotiContext';
 import { KOTIPOTI_ASSETS } from '../../../data/kotipotiData';
 import { drawPlayerBanker, type CardDrawResult } from '../../../utils/gameEngines';
 import { formatBdt } from '../../../utils/kotipotiFormat';
+import { drawControlledOutcome, resolveEffectiveWinRate } from '../../../utils/gameWinRate';
 import { ChipSelector, GameHistoryList, GamePageShell } from './GamePageShell';
 
 export function CardTablePage({
@@ -13,7 +14,7 @@ export function CardTablePage({
   onBackHome: () => void;
   onOpenWallet: () => void;
 }) {
-  const { placeVirtualPlay, showToast } = useKotipoti();
+  const { appSettings, placeVirtualPlay, showToast } = useKotipoti();
   const [stake, setStake] = useState(50);
   const [pick, setPick] = useState<'player' | 'banker' | 'tie'>('player');
   const [result, setResult] = useState<CardDrawResult | null>(null);
@@ -22,7 +23,12 @@ export function CardTablePage({
   async function handleDeal() {
     if (dealing) return;
     setDealing(true);
-    const res = drawPlayerBanker();
+    const res = drawControlledOutcome({
+      winRatePct: resolveEffectiveWinRate(appSettings, 'player-banker'),
+      draw: () => drawPlayerBanker(),
+      isWin: (r) => pick === r.winner,
+      maxAttempts: 80,
+    });
     const won = pick === res.winner;
     const mult = pick === 'tie' ? 8 : pick === 'banker' ? 1.95 : 2;
     const payout = won ? Math.round(stake * mult) : 0;

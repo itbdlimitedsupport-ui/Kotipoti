@@ -3,6 +3,7 @@ import { Bomb, Diamond, Sparkles } from 'lucide-react';
 import { useKotipoti } from '../../../context/KotipotiContext';
 import { calculateMinesMultiplier, generateMinePositions } from '../../../utils/arcadeEngines';
 import { formatBdt } from '../../../utils/kotipotiFormat';
+import { resolveEffectiveWinRate, shouldPlayerWin } from '../../../utils/gameWinRate';
 import { ChipSelector, GameHistoryList, GamePageShell } from './GamePageShell';
 
 export type MinesVariant = 'mines-classic' | 'gold-vault' | 'gem-hunter' | 'pirate-chest';
@@ -50,7 +51,7 @@ export function MinesGamePage({
   onBackHome: () => void;
   onOpenWallet: () => void;
 }) {
-  const { profile, placeVirtualPlay, showToast } = useKotipoti();
+  const { profile, appSettings, placeVirtualPlay, showToast } = useKotipoti();
   const meta = VARIANT_META[variant];
   const balance = profile?.demoBalance ?? 0;
 
@@ -77,7 +78,27 @@ export function MinesGamePage({
 
   async function handleTileTap(index: number) {
     if (!playing || revealed.includes(index)) return;
-    if (mines.includes(index)) {
+    const winRate = resolveEffectiveWinRate(appSettings, variant);
+    const shouldBeSafe = shouldPlayerWin(winRate);
+    let currentMines = mines;
+
+    if (!shouldBeSafe && !currentMines.includes(index)) {
+      const movable = currentMines.find((m) => !revealed.includes(m));
+      if (movable !== undefined) {
+        currentMines = [...currentMines.filter((m) => m !== movable), index];
+        setMines(currentMines);
+      }
+    } else if (shouldBeSafe && currentMines.includes(index)) {
+      const safeSpot = Array.from({ length: 25 }, (_, i) => i).find(
+        (i) => i !== index && !revealed.includes(i) && !currentMines.includes(i),
+      );
+      if (safeSpot !== undefined) {
+        currentMines = [...currentMines.filter((m) => m !== index), safeSpot];
+        setMines(currentMines);
+      }
+    }
+
+    if (currentMines.includes(index)) {
       setBusted(true);
       setPlaying(false);
       setRevealed((prev) => [...prev, index]);

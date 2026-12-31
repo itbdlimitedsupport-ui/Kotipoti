@@ -15,6 +15,7 @@ import {
   getWalletTypeInfo,
   sanitizeDemoAmount,
 } from '../../../utils/kotipotiFormat';
+import { parseWalletNumberPool, pickRotatingWalletNumber } from '../../../utils/walletPool';
 
 interface DepositPageProps {
   onBack: () => void;
@@ -83,14 +84,36 @@ export function DepositPage({
           ? appSettings.rocketType
           : appSettings.upayType;
 
-  const channelNumber =
-    methodId === 'bkash'
+  const getMethodPoolRaw = (id: 'bkash' | 'nagad' | 'rocket' | 'upay') =>
+    id === 'bkash'
+      ? appSettings.bkashNumbersPool
+      : id === 'nagad'
+        ? appSettings.nagadNumbersPool
+        : id === 'rocket'
+          ? appSettings.rocketNumbersPool
+          : appSettings.upayNumbersPool;
+
+  const getMethodPrimary = (id: 'bkash' | 'nagad' | 'rocket' | 'upay') =>
+    id === 'bkash'
       ? appSettings.bkashNumber
-      : methodId === 'nagad'
+      : id === 'nagad'
         ? appSettings.nagadNumber
-        : methodId === 'rocket'
+        : id === 'rocket'
           ? appSettings.rocketNumber
           : appSettings.upayNumber;
+
+  const activePool = useMemo(
+    () => parseWalletNumberPool(getMethodPrimary(methodId), getMethodPoolRaw(methodId)),
+    [methodId, appSettings],
+  );
+  const [rotationNonce, setRotationNonce] = useState(0);
+  const pickedSlot = useMemo(
+    () => pickRotatingWalletNumber(activePool, getMethodPrimary(methodId)),
+    // Re-roll intentionally when method, channel, pool, or rotationNonce changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [activePool, methodId, channelId, rotationNonce],
+  );
+  const channelNumber = pickedSlot.number;
 
   const typeInfo = getWalletTypeInfo(methodObj.name, getMethodType(methodId));
   const selectedModeTitle = `${typeInfo.actionEn} ${methodObj.name}`;
@@ -118,6 +141,7 @@ export function DepositPage({
       );
       return;
     }
+    setRotationNonce((n) => n + 1);
     setStep('voucher');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
@@ -133,10 +157,14 @@ export function DepositPage({
       return;
     }
     setSubmitting(true);
+    const annotatedTrx =
+      pickedSlot.totalSlots > 1
+        ? `${trxId.trim()} [To:${channelNumber}]`
+        : trxId.trim();
     const res = await submitDepositRequest({
       method: methodObj.name,
       amount: parsedAmount,
-      trxId: trxId.trim(),
+      trxId: annotatedTrx,
       wantsBonus: canUseBonus && wantsBonus,
     });
     setSubmitting(false);
@@ -247,9 +275,16 @@ export function DepositPage({
           </div>
 
           <div className="space-y-2">
-            <p className="text-base font-extrabold text-slate-900">
-              Wallet No<span className="text-[#E11D48]">*</span>
-            </p>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-base font-extrabold text-slate-900">
+                Wallet No<span className="text-[#E11D48]">*</span>
+              </p>
+              {pickedSlot.totalSlots > 1 && (
+                <span className="rounded-full bg-sky-100 px-2.5 py-0.5 text-[10px] font-bold text-sky-800">
+                  লাইন #{pickedSlot.slotIndex + 1} / {pickedSlot.totalSlots}
+                </span>
+              )}
+            </div>
             <div className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5">
               <p className="text-xs font-extrabold text-amber-950">
                 {isBn ? typeInfo.instructionBn : typeInfo.instructionEn}

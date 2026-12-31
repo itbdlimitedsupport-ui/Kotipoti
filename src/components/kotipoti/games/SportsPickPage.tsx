@@ -81,7 +81,7 @@ export function SportsPickPage({
   onOpenTelemetry,
   onOpenCricketMarkets,
 }: SportsPickPageProps) {
-  const { profile, sportsMatches, placeVirtualPlay, showToast, refreshBalance } = useKotipoti();
+  const { profile, sportsMatches, autoSportsLoading, refreshAutoSports, placeVirtualPlay, showToast, refreshBalance } = useKotipoti();
   const [sportTab, setSportTab] = useState<'all' | SportsType>(initialSport);
   const [phaseFilter, setPhaseFilter] = useState<'all' | 'live' | 'upcoming' | 'settled'>('all');
   const [groupMode, setGroupMode] = useState<'league' | 'time'>('league');
@@ -94,7 +94,7 @@ export function SportsPickPage({
 
   const balance = profile?.demoBalance ?? 0;
 
-  // Strictly 100% Admin-controlled matches only — zero demo fixtures!
+  // Combined Admin-controlled matches + live daily auto-synced sports API matches
   const allCards = useMemo<AdminMatchCard[]>(
     () =>
       sportsMatches.map((m) => ({
@@ -236,6 +236,19 @@ export function SportsPickPage({
               </button>
             );
           })}
+          <button
+            type="button"
+            disabled={autoSportsLoading}
+            onClick={() => {
+              void refreshAutoSports(true).then((count) => {
+                showToast(count > 0 ? `আজকের ${count}টি ম্যাচ আপডেট হয়েছে!` : 'নতুন কোনো ম্যাচ পাওয়া যায়নি।');
+              });
+            }}
+            className="flex shrink-0 items-center gap-1 rounded-full border border-sky-300 bg-sky-50 px-2.5 py-1.5 text-[11px] font-bold text-sky-700 disabled:opacity-60"
+          >
+            <RefreshCw className={`h-3 w-3 ${autoSportsLoading ? 'animate-spin' : ''}`} />
+            <span>API আপডেট</span>
+          </button>
         </div>
 
         {bottomTab === 'mybets' ? (

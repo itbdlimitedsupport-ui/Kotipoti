@@ -26,6 +26,7 @@ import {
   type BannerActionType,
   type PlayableGameId,
 } from '../../data/kotipotiData';
+import { parseWalletNumberPool } from '../../utils/walletPool';
 import {
   markThreadRead,
   sendSupportMessage,
@@ -73,6 +74,8 @@ export function AdminPanelModal() {
     adminRequests,
     adminReferralClaims,
     sportsMatches,
+    autoSportsLoading,
+    refreshAutoSports,
     adminLoading,
     adminRefresh,
     adminSaveSettings,
@@ -863,6 +866,25 @@ export function AdminPanelModal() {
                       <Plus className="h-4 w-4" />
                       নতুন ম্যাচ প্রকাশ করুন
                     </button>
+
+                    <div className="flex items-center justify-between gap-2 rounded-xl border border-cyan-400/30 bg-cyan-500/10 px-3 py-2 text-[11px]">
+                      <span className="text-cyan-100">
+                        লাইভ API অটো ম্যাচ:{' '}
+                        <strong>
+                          {sportsMatches.filter((x) => x.id.startsWith('auto_')).length}টি
+                        </strong>{' '}
+                        (প্রতি ৫ মিনিটে অটো আপডেট)
+                      </span>
+                      <button
+                        type="button"
+                        disabled={autoSportsLoading}
+                        onClick={() => void refreshAutoSports(true)}
+                        className="inline-flex items-center gap-1 rounded-full bg-cyan-500 px-3 py-1 text-[10px] font-bold text-slate-950 disabled:opacity-60"
+                      >
+                        <RefreshCw className={`h-3 w-3 ${autoSportsLoading ? 'animate-spin' : ''}`} />
+                        {autoSportsLoading ? 'আপডেট হচ্ছে...' : 'API রিফ্রেশ'}
+                      </button>
+                    </div>
                   </div>
 
                   {/* Existing Matches List */}
@@ -891,19 +913,34 @@ export function AdminPanelModal() {
                                   {m.homeTeam} vs {m.awayTeam}
                                 </p>
                                 <p className="text-[10px] text-slate-400">
-                                  {m.sport === 'cricket' ? 'ক্রিকেট' : 'ফুটবল'} · {m.league} · {m.kickoffText} ·{' '}
+                                  {m.sport === 'cricket'
+                                    ? 'ক্রিকেট'
+                                    : m.sport === 'football'
+                                      ? 'ফুটবল'
+                                      : m.sport === 'basketball'
+                                        ? 'বাস্কেটবল'
+                                        : m.sport === 'ice-hockey'
+                                          ? 'আইস হকি'
+                                          : 'টেবিল টেনিস'}{' '}
+                                  · {m.league} · {m.kickoffText} ·{' '}
                                   <span className="font-bold text-[#22D3EE]">{m.status.toUpperCase()}</span>
                                   {m.winner ? ` (${m.winner})` : ''} · {parsedMarkets.length} মার্কেট
                                 </p>
                               </div>
-                              <button
-                                type="button"
-                                onClick={() => void adminDeleteMatch(m.id)}
-                                aria-label="ম্যাচ মুছুন"
-                                className="rounded-lg bg-rose-500/15 p-1.5 text-rose-300 hover:bg-rose-500/25"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
+                              {m.id.startsWith('auto_') ? (
+                                <span className="rounded-lg border border-cyan-400/40 bg-cyan-500/15 px-2 py-1 text-[10px] font-bold text-cyan-200">
+                                  API অটো
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => void adminDeleteMatch(m.id)}
+                                  aria-label="ম্যাচ মুছুন"
+                                  className="rounded-lg bg-rose-500/15 p-1.5 text-rose-300 hover:bg-rose-500/25"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              )}
                             </div>
 
                             <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -1202,38 +1239,63 @@ export function AdminPanelModal() {
                 <div className="space-y-3">
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     {[
-                      { key: 'bkashNumber', typeKey: 'bkashType', label: 'bKash নম্বর' },
-                      { key: 'nagadNumber', typeKey: 'nagadType', label: 'Nagad নম্বর' },
-                      { key: 'rocketNumber', typeKey: 'rocketType', label: 'Rocket নম্বর' },
-                      { key: 'upayNumber', typeKey: 'upayType', label: 'Upay নম্বর' },
-                    ].map((f) => (
-                      <div key={f.key} className="space-y-1.5 rounded-xl border border-white/10 bg-black/25 p-2.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <label className="text-xs font-semibold text-slate-200">{f.label}</label>
-                          <select
-                            aria-label={`${f.label} ধরন`}
-                            value={draft[f.typeKey as 'bkashType'] ?? 'personal'}
-                            onChange={(e) =>
-                              setDraft({
-                                ...draft,
-                                [f.typeKey]: e.target.value as 'personal' | 'payment' | 'agent',
-                              })
-                            }
-                            className="rounded-lg border border-amber-400/35 bg-[#120F28] px-2 py-1 text-[10px] font-bold text-[#FDE68A] focus:outline-none"
-                          >
-                            <option value="personal">পার্সোনাল (Send Money)</option>
-                            <option value="payment">পেমেন্ট (Payment)</option>
-                            <option value="agent">এজেন্ট (Cash Out)</option>
-                          </select>
+                      { key: 'bkashNumber', poolKey: 'bkashNumbersPool', typeKey: 'bkashType', label: 'bKash নম্বর' },
+                      { key: 'nagadNumber', poolKey: 'nagadNumbersPool', typeKey: 'nagadType', label: 'Nagad নম্বর' },
+                      { key: 'rocketNumber', poolKey: 'rocketNumbersPool', typeKey: 'rocketType', label: 'Rocket নম্বর' },
+                      { key: 'upayNumber', poolKey: 'upayNumbersPool', typeKey: 'upayType', label: 'Upay নম্বর' },
+                    ].map((f) => {
+                      const poolVal = String((draft as unknown as Record<string, unknown>)[f.poolKey] ?? '');
+                      const poolCount = parseWalletNumberPool(draft[f.key as 'bkashNumber'], poolVal).length;
+                      return (
+                        <div key={f.key} className="space-y-1.5 rounded-xl border border-white/10 bg-black/25 p-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <label className="text-xs font-semibold text-slate-200">{f.label}</label>
+                            <select
+                              aria-label={`${f.label} ধরন`}
+                              value={draft[f.typeKey as 'bkashType'] ?? 'personal'}
+                              onChange={(e) =>
+                                setDraft({
+                                  ...draft,
+                                  [f.typeKey]: e.target.value as 'personal' | 'payment' | 'agent',
+                                })
+                              }
+                              className="rounded-lg border border-amber-400/35 bg-[#120F28] px-2 py-1 text-[10px] font-bold text-[#FDE68A] focus:outline-none"
+                            >
+                              <option value="personal">পার্সোনাল (Send Money)</option>
+                              <option value="payment">পেমেন্ট (Payment)</option>
+                              <option value="agent">এজেন্ট (Cash Out)</option>
+                            </select>
+                          </div>
+                          <input
+                            type="text"
+                            value={draft[f.key as 'bkashNumber']}
+                            onChange={(e) => setDraft({ ...draft, [f.key]: e.target.value })}
+                            placeholder="প্রধান নম্বর"
+                            className="font-mono-num w-full rounded-xl border border-white/15 bg-black/40 px-3 py-2 text-sm text-white focus:border-[#F59E0B] focus:outline-none"
+                          />
+                          <div className="space-y-1 pt-1">
+                            <div className="flex items-center justify-between text-[10px]">
+                              <span className="text-slate-300">অতিরিক্ত নম্বর পুল (রোটেশন)</span>
+                              <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 font-bold text-emerald-300">
+                                {poolCount}টি সক্রিয়
+                              </span>
+                            </div>
+                            <textarea
+                              rows={3}
+                              value={poolVal}
+                              onChange={(e) =>
+                                setDraft({
+                                  ...draft,
+                                  [f.poolKey]: e.target.value,
+                                })
+                              }
+                              placeholder={'প্রতি লাইনে ১টি করে ৩–৪টি নম্বর লিখুন\n01700-111111\n01700-222222\n01700-333333'}
+                              className="font-mono-num w-full rounded-xl border border-white/15 bg-black/40 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-[#F59E0B] focus:outline-none"
+                            />
+                          </div>
                         </div>
-                        <input
-                          type="text"
-                          value={draft[f.key as 'bkashNumber']}
-                          onChange={(e) => setDraft({ ...draft, [f.key]: e.target.value })}
-                          className="font-mono-num w-full rounded-xl border border-white/15 bg-black/40 px-3 py-2 text-sm text-white focus:border-[#F59E0B] focus:outline-none"
-                        />
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
 
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">

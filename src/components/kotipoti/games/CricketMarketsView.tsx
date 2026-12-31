@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ChevronDown,
@@ -92,6 +92,10 @@ export function CricketMarketsView({
   const [submitting, setSubmitting] = useState(false);
   const [autoFeed, setAutoFeed] = useState(false);
   const [pendingBallPick, setPendingBallPick] = useState<PendingBallPick | null>(null);
+  const liveStateRef = useRef(liveState);
+  liveStateRef.current = liveState;
+  const pendingBallPickRef = useRef(pendingBallPick);
+  pendingBallPickRef.current = pendingBallPick;
 
   const allMarkets = useMemo(
     () =>
@@ -133,41 +137,43 @@ export function CricketMarketsView({
   }
 
   function advanceBall() {
-    if (selectedOption?.group === 'balls' && !pendingBallPick) {
+    const activePick = pendingBallPickRef.current;
+    if (selectedOption?.group === 'balls' && !activePick) {
       setSelectedOption(null);
       setSlipOpen(false);
     }
-    setLiveState((prev) => {
-      const res = simulateNextBall(prev);
-      if (pendingBallPick) {
-        const winAmt = evaluateBallPick(
-          pendingBallPick.optionId,
-          res.key,
-          pendingBallPick.odds,
-          pendingBallPick.stake,
-        );
-        void placeVirtualPlay({
-          gameId: 'sports-pick',
-          gameTitle: 'ক্রিকেট বল-বাই-বল',
-          selection: `${match.homeTeam} (${pendingBallPick.targetBallLabel}: ${pendingBallPick.label})`,
-          outcome: `ফলাফল: ${res.label} (${res.runs} রান${res.isWicket ? ', উইকেট' : ''})`,
-          stake: pendingBallPick.stake,
-          payout: winAmt,
-          status: winAmt > 0 ? 'won' : 'lost',
-        });
-        showToast(
-          winAmt > 0
-            ? `বল ${res.label}! দারুণ পিক +${formatBdt(winAmt, false)}`
-            : `বল ${res.label} — পরের বলে আবার চেষ্টা করুন`,
-        );
-        setPendingBallPick(null);
-      } else if (res.completedOverSummary) {
-        showToast(
-          `ওভার ${res.completedOverSummary.overNumber} শেষ: মোট ${res.completedOverSummary.totalRuns} রান`,
-        );
-      }
-      return res.nextState;
-    });
+    const res = simulateNextBall(liveStateRef.current);
+    liveStateRef.current = res.nextState;
+    setLiveState(res.nextState);
+
+    if (activePick) {
+      pendingBallPickRef.current = null;
+      setPendingBallPick(null);
+      const winAmt = evaluateBallPick(
+        activePick.optionId,
+        res.key,
+        activePick.odds,
+        activePick.stake,
+      );
+      void placeVirtualPlay({
+        gameId: 'sports-pick',
+        gameTitle: 'ক্রিকেট বল-বাই-বল',
+        selection: `${match.homeTeam} (${activePick.targetBallLabel}: ${activePick.label})`,
+        outcome: `ফলাফল: ${res.label} (${res.runs} রান${res.isWicket ? ', উইকেট' : ''})`,
+        stake: activePick.stake,
+        payout: winAmt,
+        status: winAmt > 0 ? 'won' : 'lost',
+      });
+      showToast(
+        winAmt > 0
+          ? `বল ${res.label}! দারুণ পিক +${formatBdt(winAmt, false)}`
+          : `বল ${res.label} — পরের বলে আবার চেষ্টা করুন`,
+      );
+    } else if (res.completedOverSummary) {
+      showToast(
+        `ওভার ${res.completedOverSummary.overNumber} শেষ: মোট ${res.completedOverSummary.totalRuns} রান`,
+      );
+    }
   }
 
   useEffect(() => {

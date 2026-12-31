@@ -111,6 +111,7 @@ import {
   type ReferralMilestone,
 } from '../utils/referralAndWallet';
 import { resolveSportsBetSettlement } from '../utils/sportsSettlement';
+import { fetchDailyAutoSportsMatches, mergeAutoSportsMatches } from '../utils/autoSportsApi';
 import { computeWalletRequestSubmitDelta } from '../utils/walletLedger';
 
 export type AppStage = 'splash' | 'auth' | 'app';
@@ -214,6 +215,8 @@ interface KotipotiContextValue {
   adminRequests: CloudWalletRequest[];
   adminReferralClaims: CloudReferralClaim[];
   sportsMatches: CloudSportsMatch[];
+  autoSportsLoading: boolean;
+  refreshAutoSports: (force?: boolean) => Promise<number>;
   adminLoading: boolean;
   adminRefresh: () => Promise<void>;
   adminSaveSettings: (settings: CloudAppSettings) => Promise<void>;
@@ -444,6 +447,8 @@ export function KotipotiProvider({ children }: { children: ReactNode }) {
   const [adminRequests, setAdminRequests] = useState<CloudWalletRequest[]>([]);
   const [adminReferralClaims, setAdminReferralClaims] = useState<CloudReferralClaim[]>([]);
   const [sportsMatches, setSportsMatches] = useState<CloudSportsMatch[]>(initialLocal.sportsMatches);
+  const [autoSportsMatches, setAutoSportsMatches] = useState<CloudSportsMatch[]>([]);
+  const [autoSportsLoading, setAutoSportsLoading] = useState(false);
   const [giftCodes, setGiftCodes] = useState<CloudGiftCode[]>([]);
   const [ffTournaments, setFfTournaments] = useState<CloudFfTournament[]>(DEFAULT_FF_TOURNAMENTS);
   const [ffRegistrations, setFfRegistrations] = useState<CloudFfRegistration[]>([]);
@@ -487,6 +492,35 @@ export function KotipotiProvider({ children }: { children: ReactNode }) {
       // ignore storage errors
     }
   }, [profile, appSettings, banners, favorites, recentIds, transactions, walletRequests, playHistory, claimedRewards, sportsMatches]);
+
+  const refreshAutoSports = useCallback(async (force = false): Promise<number> => {
+    setAutoSportsLoading(true);
+    try {
+      const rows = await fetchDailyAutoSportsMatches(force);
+      if (rows.length > 0) {
+        setAutoSportsMatches(rows);
+      }
+      return rows.length;
+    } catch {
+      return 0;
+    } finally {
+      setAutoSportsLoading(false);
+    }
+  }, []);
+
+  // Automatically fetch today's live sports fixtures (Cricket, Football, Basketball, Ice Hockey)
+  useEffect(() => {
+    void refreshAutoSports(false);
+    const intervalId = window.setInterval(() => {
+      void refreshAutoSports(true);
+    }, 5 * 60 * 1000);
+    return () => window.clearInterval(intervalId);
+  }, [refreshAutoSports]);
+
+  const allSportsMatches = useMemo(
+    () => mergeAutoSportsMatches(sportsMatches, autoSportsMatches),
+    [sportsMatches, autoSportsMatches],
+  );
 
   // Load real app settings, banners & auth state
   useEffect(() => {
@@ -595,17 +629,17 @@ export function KotipotiProvider({ children }: { children: ReactNode }) {
   const settlingSportsRef = useRef(false);
   useEffect(() => {
     if (!firebaseUser || profile?.authSource === 'local-account') return;
-    if (sportsMatches.length === 0) return;
+    if (allSportsMatches.length === 0) return;
     const hasSettleableBet = playHistory.some(
       (p) =>
         p.gameId === 'sports-pick' &&
         p.status === 'pending' &&
-        sportsMatches.some((m) => resolveSportsBetSettlement(p, m) !== null),
+        allSportsMatches.some((m) => resolveSportsBetSettlement(p, m) !== null),
     );
     if (!hasSettleableBet || settlingSportsRef.current) return;
 
     settlingSportsRef.current = true;
-    void settleUserPendingSportsBets(firebaseUser.uid, sportsMatches)
+    void settleUserPendingSportsBets(firebaseUser.uid, allSportsMatches)
       .then((res) => {
         if (res.settledCount > 0) {
           const map = new Map(res.settledItems.map((it) => [it.playId, it.result]));
@@ -655,7 +689,7 @@ export function KotipotiProvider({ children }: { children: ReactNode }) {
       .finally(() => {
         settlingSportsRef.current = false;
       });
-  }, [firebaseUser, playHistory, profile?.authSource, showToast, sportsMatches]);
+  }, [firebaseUser, playHistory, profile?.authSource, showToast, allSportsMatches]);
 
   const signInWithGoogle = useCallback(
     async (forAdmin = false) => {
@@ -2486,7 +2520,9 @@ export function KotipotiProvider({ children }: { children: ReactNode }) {
     adminUsers,
     adminRequests,
     adminReferralClaims,
-    sportsMatches,
+    sportsMatches: allSportsMatches,
+    autoSportsLoading,
+    refreshAutoSports,
     adminLoading,
     adminRefresh,
     adminSaveSettings,

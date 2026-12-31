@@ -28,6 +28,7 @@ import {
   serializeGameWinRates,
 } from '../utils/gameWinRate';
 import { computeWalletRequestSubmitDelta, computeWalletReviewDelta } from '../utils/walletLedger';
+import { parseWalletNumberPool, sanitizeWalletPoolString } from '../utils/walletPool';
 import { OperationType, db, handleFirestoreError } from './config';
 
 export type LanguageCode = 'bn' | 'en';
@@ -42,6 +43,10 @@ export interface CloudAppSettings {
   nagadNumber: string;
   rocketNumber: string;
   upayNumber: string;
+  bkashNumbersPool?: string;
+  nagadNumbersPool?: string;
+  rocketNumbersPool?: string;
+  upayNumbersPool?: string;
   bkashType: WalletChannelType;
   nagadType: WalletChannelType;
   rocketType: WalletChannelType;
@@ -230,6 +235,10 @@ function mapAppSettingsData(d: Record<string, unknown>): CloudAppSettings {
     nagadNumber: String(d.nagadNumber ?? DEFAULT_APP_SETTINGS.nagadNumber),
     rocketNumber: String(d.rocketNumber ?? DEFAULT_APP_SETTINGS.rocketNumber),
     upayNumber: String(d.upayNumber ?? DEFAULT_APP_SETTINGS.upayNumber),
+    bkashNumbersPool: sanitizeWalletPoolString(typeof d.bkashNumbersPool === 'string' ? d.bkashNumbersPool : ''),
+    nagadNumbersPool: sanitizeWalletPoolString(typeof d.nagadNumbersPool === 'string' ? d.nagadNumbersPool : ''),
+    rocketNumbersPool: sanitizeWalletPoolString(typeof d.rocketNumbersPool === 'string' ? d.rocketNumbersPool : ''),
+    upayNumbersPool: sanitizeWalletPoolString(typeof d.upayNumbersPool === 'string' ? d.upayNumbersPool : ''),
     bkashType: safeChannelType(d.bkashType ?? DEFAULT_APP_SETTINGS.bkashType),
     nagadType: safeChannelType(d.nagadType ?? DEFAULT_APP_SETTINGS.nagadType),
     rocketType: safeChannelType(d.rocketType ?? DEFAULT_APP_SETTINGS.rocketType),
@@ -279,10 +288,14 @@ export async function saveAppSettings(settings: CloudAppSettings): Promise<void>
     await setDoc(doc(db, 'appSettings', 'global'), {
       appTitle: settings.appTitle.slice(0, 60) || 'কোটিপতি',
       announcement: settings.announcement.slice(0, 240),
-      bkashNumber: settings.bkashNumber.slice(0, 32),
-      nagadNumber: settings.nagadNumber.slice(0, 32),
-      rocketNumber: settings.rocketNumber.slice(0, 32),
-      upayNumber: settings.upayNumber.slice(0, 32),
+      bkashNumber: (parseWalletNumberPool(settings.bkashNumber, settings.bkashNumbersPool)[0] ?? settings.bkashNumber).slice(0, 32),
+      nagadNumber: (parseWalletNumberPool(settings.nagadNumber, settings.nagadNumbersPool)[0] ?? settings.nagadNumber).slice(0, 32),
+      rocketNumber: (parseWalletNumberPool(settings.rocketNumber, settings.rocketNumbersPool)[0] ?? settings.rocketNumber).slice(0, 32),
+      upayNumber: (parseWalletNumberPool(settings.upayNumber, settings.upayNumbersPool)[0] ?? settings.upayNumber).slice(0, 32),
+      bkashNumbersPool: sanitizeWalletPoolString(settings.bkashNumbersPool),
+      nagadNumbersPool: sanitizeWalletPoolString(settings.nagadNumbersPool),
+      rocketNumbersPool: sanitizeWalletPoolString(settings.rocketNumbersPool),
+      upayNumbersPool: sanitizeWalletPoolString(settings.upayNumbersPool),
       bkashType: safeChannelType(settings.bkashType),
       nagadType: safeChannelType(settings.nagadType),
       rocketType: safeChannelType(settings.rocketType),

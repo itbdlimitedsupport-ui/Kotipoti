@@ -299,3 +299,53 @@ export function getRewardDayStatuses(
     s === 'claimable' ? 0 : s === 'upcoming' ? 1 : s === 'passed' ? 2 : 3;
   return states.sort((a, b) => rank(a.status) - rank(b.status) || a.msRemaining - b.msRemaining);
 }
+
+export const ACTIVITY_REWARD_TIERS = [
+  { minWager: 0, multiplier: 0.5, labelBn: 'স্টার্টার' },
+  { minWager: 500, multiplier: 1.0, labelBn: 'অ্যাক্টিভ' },
+  { minWager: 2000, multiplier: 1.75, labelBn: 'প্রো প্লেয়ার' },
+  { minWager: 10000, multiplier: 2.5, labelBn: 'এলিট' },
+  { minWager: 30000, multiplier: 4.0, labelBn: 'VIP মাস্টার' },
+  { minWager: 100000, multiplier: 6.0, labelBn: 'লেজেন্ড' },
+] as const;
+
+export interface ScaledRewardResult {
+  amount: number;
+  multiplier: number;
+  tierLabelBn: string;
+  nextTierMin: number | null;
+}
+
+export function computeActivityScaledRewardAmount(
+  baseAmount: number,
+  monthlyWagered: number,
+): ScaledRewardResult {
+  const safeBase = Math.max(10, Number(baseAmount) || 88);
+  const safeWager = Math.max(0, Number(monthlyWagered) || 0);
+  let idx = 0;
+  for (let i = 0; i < ACTIVITY_REWARD_TIERS.length; i += 1) {
+    if (safeWager >= ACTIVITY_REWARD_TIERS[i].minWager) idx = i;
+  }
+  const tier = ACTIVITY_REWARD_TIERS[idx];
+  const next = ACTIVITY_REWARD_TIERS[idx + 1] ?? null;
+  const amount = Math.max(10, Math.round(safeBase * tier.multiplier));
+  return {
+    amount,
+    multiplier: tier.multiplier,
+    tierLabelBn: tier.labelBn,
+    nextTierMin: next ? next.minWager : null,
+  };
+}
+
+/**
+ * Show ONLY the active reward for today's scheduled date (8/18/28),
+ * or on non-reward dates show ONLY the single soonest upcoming date card.
+ */
+export function getVisibleRewardDays<T extends RewardDayState>(
+  statuses: readonly T[],
+): T[] {
+  const claimable = statuses.filter((s) => s.status === 'claimable');
+  if (claimable.length > 0) return claimable;
+  const nextOnly = [...statuses].sort((a, b) => a.msRemaining - b.msRemaining)[0];
+  return nextOnly ? [nextOnly] : [];
+}

@@ -34,6 +34,7 @@ import {
   type PlayableGameId,
 } from '../../data/kotipotiData';
 import { formatBdt, sanitizeDemoAmount } from '../../utils/kotipotiFormat';
+import { parseWalletNumberPool, pickRotatingWalletNumber } from '../../utils/walletPool';
 
 export type KotipotiRoute =
   | 'home'
@@ -230,11 +231,8 @@ export function WalletDepositModal({
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  if (!open) return null;
-
-  const parsedAmount = sanitizeDemoAmount(amountInput);
   const activeMethodObj = WALLET_METHODS.find((m) => m.id === selectedId) ?? WALLET_METHODS[0];
-  const channelNumber =
+  const primaryNumber =
     selectedId === 'bkash'
       ? appSettings.bkashNumber
       : selectedId === 'nagad'
@@ -242,6 +240,26 @@ export function WalletDepositModal({
         : selectedId === 'rocket'
           ? appSettings.rocketNumber
           : appSettings.upayNumber;
+  const poolRaw =
+    selectedId === 'bkash'
+      ? appSettings.bkashNumbersPool
+      : selectedId === 'nagad'
+        ? appSettings.nagadNumbersPool
+        : selectedId === 'rocket'
+          ? appSettings.rocketNumbersPool
+          : appSettings.upayNumbersPool;
+
+  const pickedSlot = useMemo(() => {
+    const pool = parseWalletNumberPool(primaryNumber, poolRaw);
+    return pickRotatingWalletNumber(pool, primaryNumber);
+    // Re-roll intentionally when modal opens or user switches payment method
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, selectedId, primaryNumber, poolRaw]);
+
+  if (!open) return null;
+
+  const parsedAmount = sanitizeDemoAmount(amountInput);
+  const channelNumber = pickedSlot.number;
 
   async function handleCopyChannel() {
     try {
@@ -257,10 +275,14 @@ export function WalletDepositModal({
   async function handleSubmitDeposit() {
     setFormError(null);
     setSubmitting(true);
+    const annotatedTrx =
+      pickedSlot.totalSlots > 1
+        ? `${trxId.trim()} [To:${channelNumber}]`
+        : trxId;
     const res = await submitDepositRequest({
       method: activeMethodObj.name,
       amount: parsedAmount,
-      trxId,
+      trxId: annotatedTrx,
     });
     setSubmitting(false);
     if (!res.ok) {

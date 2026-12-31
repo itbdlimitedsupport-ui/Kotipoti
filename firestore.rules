@@ -89,6 +89,7 @@ service cloud.firestore {
       return data.keys().hasAll(['appTitle', 'bkashNumber', 'nagadNumber', 'rocketNumber', 'upayNumber', 'updatedAt'])
         && data.keys().hasOnly([
           'appTitle', 'announcement', 'bkashNumber', 'nagadNumber', 'rocketNumber', 'upayNumber',
+          'bkashNumbersPool', 'nagadNumbersPool', 'rocketNumbersPool', 'upayNumbersPool',
           'bkashType', 'nagadType', 'rocketType', 'upayType',
           'minDeposit', 'maxDeposit', 'minWithdraw', 'referralBonus',
           'firstDepositBonusPercent', 'turnoverMultiplier', 'disabledGames',
@@ -100,6 +101,10 @@ service cloud.firestore {
         && data.nagadNumber is string && data.nagadNumber.size() <= 32
         && data.rocketNumber is string && data.rocketNumber.size() <= 32
         && data.upayNumber is string && data.upayNumber.size() <= 32
+        && (!('bkashNumbersPool' in data) || (data.bkashNumbersPool is string && data.bkashNumbersPool.size() <= 400))
+        && (!('nagadNumbersPool' in data) || (data.nagadNumbersPool is string && data.nagadNumbersPool.size() <= 400))
+        && (!('rocketNumbersPool' in data) || (data.rocketNumbersPool is string && data.rocketNumbersPool.size() <= 400))
+        && (!('upayNumbersPool' in data) || (data.upayNumbersPool is string && data.upayNumbersPool.size() <= 400))
         && (!('bkashType' in data) || data.bkashType in ['personal', 'payment', 'agent'])
         && (!('nagadType' in data) || data.nagadType in ['personal', 'payment', 'agent'])
         && (!('rocketType' in data) || data.rocketType in ['personal', 'payment', 'agent'])

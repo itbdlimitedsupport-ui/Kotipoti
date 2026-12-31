@@ -19,8 +19,11 @@ import { useKotipoti } from '../../context/KotipotiContext';
 import { KOTIPOTI_ASSETS } from '../../data/kotipotiData';
 import { computeVipProgress, formatBdt } from '../../utils/kotipotiFormat';
 import {
+  ACTIVITY_REWARD_TIERS,
+  computeActivityScaledRewardAmount,
   formatRewardCountdown,
   getRewardDayStatuses,
+  getVisibleRewardDays,
   type RewardDayState,
 } from '../../utils/sportsAdminMarkets';
 
@@ -39,12 +42,12 @@ export function MyRewardsPage({
   onOpenGiftCode,
   onOpenSupport,
 }: MyRewardsPageProps) {
-  const { profile, claimedRewards, refreshBalance, claimMonthlyRewardDay, showToast } =
+  const { profile, playHistory, claimedRewards, refreshBalance, claimMonthlyRewardDay, showToast } =
     useKotipoti();
   const [viewMode, setViewMode] = useState<'hub' | 'claim'>('hub');
   const [showRescuePanel, setShowRescuePanel] = useState(false);
   const [showClaimHistory, setShowClaimHistory] = useState(false);
-  const [infoModalItem, setInfoModalItem] = useState<RewardDayState | null>(null);
+  const [infoModalItem, setInfoModalItem] = useState<(RewardDayState & { scaledMultiplier?: number; tierLabelBn?: string; nextTierMin?: number | null }) | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
@@ -58,14 +61,39 @@ export function MyRewardsPage({
   const netLoss = Math.max(0, (profile?.totalWagered ?? 0) - (profile?.totalWon ?? 0));
   const rescueEstimate = netLoss >= 500 ? Math.min(2000, Math.round(netLoss * 0.05)) : 0;
 
-  const rewardDays = useMemo<RewardDayState[]>(
-    () =>
-      getRewardDayStatuses(
-        claimedRewards.map((r) => r.rewardId),
-        new Date(nowMs),
-      ),
-    [claimedRewards, nowMs],
-  );
+  // Compute user's real gameplay volume for the current calendar month (YYYY-MM)
+  const monthlyWagered = useMemo(() => {
+    const now = new Date(nowMs);
+    const monthPrefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    let total = 0;
+    for (const p of playHistory) {
+      if (typeof p.createdAtIso === 'string' && p.createdAtIso.startsWith(monthPrefix)) {
+        total += Math.max(0, Number(p.stake) || 0);
+      }
+    }
+    return Math.round(total);
+  }, [playHistory, nowMs]);
+
+  const rewardDays = useMemo(() => {
+    const raw = getRewardDayStatuses(
+      claimedRewards.map((r) => r.rewardId),
+      new Date(nowMs),
+    );
+    return raw.map((item) => {
+      const scaled = computeActivityScaledRewardAmount(item.amount, monthlyWagered);
+      return {
+        ...item,
+        baseAmount: item.amount,
+        amount: scaled.amount,
+        scaledMultiplier: scaled.multiplier,
+        tierLabelBn: scaled.tierLabelBn,
+        nextTierMin: scaled.nextTierMin,
+      };
+    });
+  }, [claimedRewards, nowMs, monthlyWagered]);
+
+  // Show ONLY the active reward for today's date (8/18/28), or the single next upcoming date card
+  const visibleRewardDays = useMemo(() => getVisibleRewardDays(rewardDays), [rewardDays]);
 
   const claimableCount = rewardDays.filter((r) => r.status === 'claimable').length;
 
@@ -202,16 +230,16 @@ export function MyRewardsPage({
               )}
             </section>
           ) : (
-            rewardDays.map((item) => {
+            visibleRewardDays.map((item) => {
               const countdown = formatRewardCountdown(item.msRemaining);
               const isClaimable = item.status === 'claimable';
               const isClaimed = item.status === 'claimed';
 
               return (
-                <article
-                  key={item.rewardId}
-                  className="relative flex overflow-hidden rounded-2xl border border-sky-100 bg-gradient-to-r from-[#EBF8FF] via-[#F2FAFF] to-white shadow-[0_6px_18px_rgba(2,132,199,0.08)]"
-                >
+                <div key={item.rewardId} className="space-y-2.5">
+                  <article
+                    className="relative flex overflow-hidden rounded-2xl border border-sky-100 bg-gradient-to-r from-[#EBF8FF] via-[#F2FAFF] to-white shadow-[0_6px_18px_rgba(2,132,199,0.08)]"
+                  >
                   {/* Decorative light bubbles inside ticket */}
                   <span
                     aria-hidden="true"
@@ -232,20 +260,25 @@ export function MyRewardsPage({
                     </div>
 
                     <div className="min-w-0 flex-1 space-y-1.5">
-                      <h3 className="text-[14px] font-bold leading-snug text-slate-600">
+                      <h3 className="text-[14px] font-bold leading-snug text-slate-700">
                         {item.labelBn}
                       </h3>
-                      <p className="font-mono-num text-[13px] font-semibold text-slate-500">
+                      <p className="font-mono-num text-[13px] font-bold text-sky-700">
                         পুরস্কার : ৳ {item.amount.toFixed(2)}
                       </p>
-                      <button
-                        type="button"
-                        onClick={() => setInfoModalItem(item)}
-                        className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-[11px] font-semibold text-slate-500 shadow-sm hover:border-sky-300 hover:text-sky-600"
-                      >
-                        বর্ণনা
-                        <Info className="h-3.5 w-3.5 fill-slate-400 text-white" />
-                      </button>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setInfoModalItem(item)}
+                          className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-[11px] font-semibold text-slate-500 shadow-sm hover:border-sky-300 hover:text-sky-600"
+                        >
+                          বর্ণনা
+                          <Info className="h-3.5 w-3.5 fill-slate-400 text-white" />
+                        </button>
+                        <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-bold text-sky-800">
+                          {item.tierLabelBn} ({item.scaledMultiplier}×)
+                        </span>
+                      </div>
                     </div>
                   </div>
 
@@ -297,6 +330,20 @@ export function MyRewardsPage({
                     </button>
                   </div>
                 </article>
+                  <div className="rounded-xl border border-sky-100 bg-white px-3.5 py-2.5 text-[11px] text-slate-600 shadow-sm">
+                    <div className="flex items-center justify-between gap-2">
+                      <span>এই মাসের মোট খেলা:</span>
+                      <span className="font-mono-num font-extrabold text-slate-900">
+                        ৳ {monthlyWagered.toLocaleString('en-IN')}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[10px] text-slate-500">
+                      {item.nextTierMin
+                        ? `আরও ৳ ${Math.max(0, item.nextTierMin - monthlyWagered).toLocaleString('en-IN')} খেললে পরবর্তী বোনাস লেভেলে উন্নীত হবেন!`
+                        : 'আপনি সর্বোচ্চ লেজেন্ড (6×) বোনাস লেভেলে আছেন!'}
+                    </p>
+                  </div>
+                </div>
               );
             })
           )}
@@ -338,11 +385,20 @@ export function MyRewardsPage({
                 </button>
               </div>
               <p className="rounded-xl bg-sky-50 px-3 py-2 text-xs font-bold text-sky-900">
-                পুরস্কারের পরিমাণ: ৳ {infoModalItem.amount.toFixed(2)}
+                আপনার বর্তমান পুরস্কার: ৳ {infoModalItem.amount.toFixed(2)} ({infoModalItem.tierLabelBn} · {infoModalItem.scaledMultiplier}×)
               </p>
               <p className="text-xs leading-relaxed text-slate-600">
                 {infoModalItem.descriptionBn}
               </p>
+              <div className="space-y-1 rounded-xl border border-slate-100 bg-slate-50 p-2.5 text-[11px]">
+                <p className="font-bold text-slate-800">মাসের খেলা অনুযায়ী বোনাস রেট:</p>
+                {ACTIVITY_REWARD_TIERS.map((t) => (
+                  <div key={t.labelBn} className="flex items-center justify-between text-slate-600">
+                    <span>{t.labelBn} (৳{t.minWager.toLocaleString('en-IN')}+)</span>
+                    <span className="font-mono-num font-bold text-sky-700">{t.multiplier}×</span>
+                  </div>
+                ))}
+              </div>
               <button
                 type="button"
                 onClick={() => setInfoModalItem(null)}

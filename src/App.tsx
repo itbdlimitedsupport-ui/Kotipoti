@@ -1,14 +1,16 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Gift,
   Headphones,
   Home,
+  Lock,
   Menu,
   RefreshCw,
   Search,
   Star,
   Trophy,
   Users,
+  Wallet,
   X,
 } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -71,6 +73,12 @@ import { KotipotiProvider, useKotipoti } from './context/KotipotiContext';
 import { KOTIPOTI_ASSETS, type KotipotiModuleItem, type PlayableGameId } from './data/kotipotiData';
 import { useSportsFeed } from './hooks/useSportsFeed';
 import type { SportFilter } from './services/provider';
+import {
+  MIN_GAME_ENTRY_DEPOSIT,
+  checkGameEntryEligibility,
+  computeApprovedDepositedTotal,
+  hasPendingDeposit,
+} from './utils/depositGate';
 import { formatBdt } from './utils/kotipotiFormat';
 
 const SLOT_VARIANTS: readonly SlotVariant[] = [
@@ -100,7 +108,18 @@ const SKILL_VARIANTS: readonly SkillVariant[] = ['lucky-dice', 'limbo-rocket', '
 const LOTTERY_VARIANTS: readonly LotteryVariant[] = ['lucky-scratch', 'mega-roulette', 'number-keno', 'color-blast'];
 
 function KotipotiShell() {
-  const { stage, setStage, profile, toastMessage, refreshBalance, recordRecent } = useKotipoti();
+  const {
+    stage,
+    setStage,
+    profile,
+    isAdmin,
+    walletRequests,
+    transactions,
+    cloudStatus,
+    toastMessage,
+    refreshBalance,
+    recordRecent,
+  } = useKotipoti();
 
   const [route, setRoute] = useState<KotipotiRoute>(() => {
     try {
@@ -143,6 +162,34 @@ function KotipotiShell() {
   const [liveChatOpen, setLiveChatOpen] = useState(false);
   const [infoModal, setInfoModal] = useState<InfoModalType>(null);
   const [selectedItem, setSelectedItem] = useState<KotipotiModuleItem | null>(null);
+  const [depositGateOpen, setDepositGateOpen] = useState(false);
+
+  const totalApprovedDeposited = useMemo(
+    () => computeApprovedDepositedTotal({ walletRequests, transactions }),
+    [walletRequests, transactions],
+  );
+  const depositEligibility = useMemo(
+    () => checkGameEntryEligibility({ isAdmin, totalApprovedDeposited }),
+    [isAdmin, totalApprovedDeposited],
+  );
+  const pendingDepositExists = useMemo(
+    () => hasPendingDeposit(walletRequests),
+    [walletRequests],
+  );
+
+  useEffect(() => {
+    if (
+      stage === 'app' &&
+      profile &&
+      cloudStatus !== 'syncing' &&
+      !depositEligibility.allowed &&
+      (route === 'games' || route === 'sports-pick' || selectedCricketMatch !== null)
+    ) {
+      setSelectedCricketMatch(null);
+      setRoute('home');
+      setDepositGateOpen(true);
+    }
+  }, [stage, profile, cloudStatus, depositEligibility.allowed, route, selectedCricketMatch]);
 
   const [sportFilter, setSportFilter] = useState<SportFilter>('all');
   const [selectedLeagueId, setSelectedLeagueId] = useState<string>('epl');
@@ -168,12 +215,24 @@ function KotipotiShell() {
   }
 
   function handleOpenGame(gameId: PlayableGameId) {
+    if (!depositEligibility.allowed) {
+      setSelectedItem(null);
+      setSearchOpen(false);
+      setDepositGateOpen(true);
+      return;
+    }
     setActiveGame(gameId);
     setRoute('games');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   function handleOpenSportsPick(sport: 'all' | 'cricket' | 'football' = 'all') {
+    if (!depositEligibility.allowed) {
+      setSelectedItem(null);
+      setSearchOpen(false);
+      setDepositGateOpen(true);
+      return;
+    }
     setSportsPickInitial(sport);
     setRoute('sports-pick');
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -832,6 +891,19 @@ function KotipotiShell() {
 
       <AdminPanelModal />
 
+      {depositGateOpen && (
+        <DepositGateModal
+          totalDeposited={totalApprovedDeposited}
+          minDeposit={MIN_GAME_ENTRY_DEPOSIT}
+          pendingExists={pendingDepositExists}
+          onClose={() => setDepositGateOpen(false)}
+          onDeposit={() => {
+            setDepositGateOpen(false);
+            openWallet('deposit');
+          }}
+        />
+      )}
+
       {toastMessage && <ToastBanner message={toastMessage} />}
     </div>
   );
@@ -860,6 +932,96 @@ function BottomNavButton({
       {icon}
       <span className="whitespace-nowrap text-[10px] font-bold">{label}</span>
     </button>
+  );
+}
+
+function DepositGateModal({
+  totalDeposited,
+  minDeposit,
+  pendingExists,
+  onClose,
+  onDeposit,
+}: {
+  totalDeposited: number;
+  minDeposit: number;
+  pendingExists: boolean;
+  onClose: () => void;
+  onDeposit: () => void;
+}) {
+  const pct = Math.min(100, Math.round((Math.max(0, totalDeposited) / Math.max(1, minDeposit)) * 100));
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="deposit-gate-title"
+      className="fixed inset-0 z-[90] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+      onClick={onClose}
+    >
+      <div
+        className="relative w-full max-w-[360px] rounded-3xl border border-[#F59E0B]/40 bg-gradient-to-b from-[#1B1638] via-[#13102B] to-[#0D0A1F] p-5 text-center text-white shadow-[0_24px_80px_rgba(0,0,0,0.8)]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="বন্ধ করুন"
+          className="absolute right-3.5 top-3.5 flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-white/5 text-slate-300 transition-colors hover:bg-white/15 hover:text-white"
+        >
+          <X className="h-4 w-4" />
+        </button>
+
+        <div className="mx-auto mb-3.5 flex h-14 w-14 items-center justify-center rounded-full border-2 border-[#FDE68A]/50 bg-gradient-to-br from-[#F59E0B]/30 to-[#B45309]/30 text-[#FDE68A] shadow-[0_0_28px_rgba(245,158,11,0.35)]">
+          <Lock className="h-7 w-7" aria-hidden="true" />
+        </div>
+
+        <h2 id="deposit-gate-title" className="text-lg font-extrabold text-[#FDE68A]">
+          গেম শুরু করতে ডিপোজিট প্রয়োজন
+        </h2>
+
+        <p className="mt-2 text-balance text-sm leading-relaxed text-slate-200">
+          অনুগ্রহ পূর্বক সর্বনিম্ন ১০০ টাকা ডিপোজিট করে গেম শুরু করুন।
+        </p>
+
+        <div className="mt-4 rounded-2xl border border-white/10 bg-black/35 p-3 text-left">
+          <div className="flex items-center justify-between text-xs">
+            <span className="text-slate-300">বর্তমান অনুমোদিত ডিপোজিট</span>
+            <span className="font-mono-num font-bold text-[#FDE68A]">
+              ৳{totalDeposited} / ৳{minDeposit}
+            </span>
+          </div>
+          <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-white/10">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-[#F59E0B] to-[#FDE68A] transition-all duration-300"
+              style={{ width: `${pct}%` }}
+            />
+          </div>
+          {pendingExists && (
+            <p className="mt-2 rounded-lg border border-amber-400/25 bg-amber-500/10 px-2.5 py-1.5 text-[11px] leading-snug text-amber-200">
+              আপনার একটি ডিপোজিট রিকোয়েস্ট অনুমোদনের অপেক্ষায় আছে।
+            </p>
+          )}
+        </div>
+
+        <div className="mt-4 flex flex-col gap-2">
+          <button
+            type="button"
+            onClick={onDeposit}
+            className="kotipoti-gold-btn flex h-11 w-full items-center justify-center gap-2 rounded-xl text-sm font-extrabold"
+          >
+            <Wallet className="h-4 w-4" aria-hidden="true" />
+            এখনই ডিপোজিট করুন
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            className="h-10 w-full rounded-xl border border-white/15 bg-white/5 text-xs font-bold text-slate-200 transition-colors hover:bg-white/10"
+          >
+            বন্ধ করুন
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 

@@ -34,6 +34,7 @@ import {
   type PlayableGameId,
 } from '../../data/kotipotiData';
 import { formatBdt, sanitizeDemoAmount } from '../../utils/kotipotiFormat';
+import { maskWithdrawHistoryNumber } from '../../utils/referralAndWallet';
 import { parseWalletNumberPool, pickRotatingWalletNumber } from '../../utils/walletPool';
 
 export type KotipotiRoute =
@@ -602,9 +603,15 @@ export function WalletDepositModal({
                         <p className="truncate text-xs font-bold text-white">
                           {r.requestType === 'deposit' ? 'ডিপোজিট' : 'উত্তোলন'} · {r.method}
                         </p>
-                        <p className="truncate text-[10px] text-slate-400">
-                          {r.trxId ? `TrxID: ${r.trxId}` : r.accountNumber || ''} ·{' '}
-                          {new Date(r.createdAtIso).toLocaleDateString()}
+                        <p className="font-mono-num truncate text-[10px] text-slate-400">
+                          {r.requestType === 'withdraw'
+                            ? maskWithdrawHistoryNumber(r.accountNumber || '')
+                            : r.trxId
+                              ? `TrxID: ${r.trxId}`
+                              : r.accountNumber
+                                ? maskWithdrawHistoryNumber(r.accountNumber)
+                                : ''}{' '}
+                          · {new Date(r.createdAtIso).toLocaleDateString()}
                         </p>
                       </div>
                     </div>

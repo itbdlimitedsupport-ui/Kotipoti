@@ -65,6 +65,29 @@ export function maskWalletNumber(raw: string): string {
   return `${stars}${tail}`;
 }
 
+/**
+ * Formats withdrawal phone/account numbers for history privacy,
+ * e.g. "01314123436" -> "01314×××××36".
+ */
+export function maskWithdrawHistoryNumber(raw: string): string {
+  const stripped = raw.replace(/[\s\-()]/g, '');
+  if (!stripped) return '×××××';
+  let normalized = stripped;
+  if (normalized.startsWith('+880')) {
+    normalized = `0${normalized.slice(4)}`;
+  } else if (normalized.startsWith('880') && normalized.length >= 13) {
+    normalized = `0${normalized.slice(3)}`;
+  }
+  if (normalized.length <= 4) return normalized;
+  if (normalized.length <= 7) {
+    return `${normalized.slice(0, 2)}×××${normalized.slice(-1)}`;
+  }
+  const head = normalized.slice(0, 5);
+  const tail = normalized.slice(-2);
+  const maskLen = Math.max(5, normalized.length - 7);
+  return `${head}${'×'.repeat(maskLen)}${tail}`;
+}
+
 export function parseBoundWallets(
   json?: string,
   legacyMethod?: string,
